@@ -40,7 +40,7 @@ import org.kohsuke.github.GitHub
 @Field final String SKIP_PHRASE = '.*\\[skip\\W+ci\\].*'
 @Field final List EXCLUDED_PATHS = ['\\.clang-format', '\\.gitignore', '\\.github/.*', '.*/\\.clang-format',
     '.*/\\.gitignore', 'addons/.*', 'docs/.*', 'README\\.md', '.*/README\\.md', 'system/.*\\.xml',
-    'system/shaders/.*', 'xbmc/*\\.dox']
+    'system/shaders/.*', 'xbmc/.*\\.dox']
 
 @Field final Map PR_PARAMS = [GITHUB_REPO: 'xbmc', UPLOAD_RESULT: 'false', BUILD_BINARY_ADDONS: 'false']
 

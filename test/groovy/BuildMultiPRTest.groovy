@@ -194,6 +194,12 @@ diff --git a/xbmc/Gone.cpp b/xbmc/Gone.cpp
         assert script.skipReason(null, 123, pr, []) == null
     }
 
+    @Test
+    void skipsWhenOnlyDoxFilesChange() {
+        files = ['xbmc/addons/kodi-dev-kit/doxygen/General/General.dox', 'xbmc/addons/gui/skin/SkinTimers.dox']
+        assert script.skipReason(null, 123, pr, []) == 'Only excluded paths changed'
+    }
+
     // Platform jobs
 
     @Test
