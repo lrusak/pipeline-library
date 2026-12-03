@@ -24,37 +24,50 @@ import org.jenkinsci.plugins.workflow.steps.FlowInterruptedException
 
 /*
  * One row per platform job, in the BuildMulti jobs' order. `name` is the MultiJob alias, or the
- * job's name without one; `params` go to the job in every BuildMulti job. `pr` holds what
- * BuildMulti-PR does differently, and a row without it isn't built for PRs:
- *  - bare: only the ghprb parameters and no pinned commit;
- *  - noRevision: the PR as ghprbPullId instead of Revision;
- *  - onlyOn, notOn: the target branches it is built for;
+ * job's name without one; `params` go to the job in every BuildMulti job. `pr`, `all` and `choice`
+ * hold what BuildMulti-PR, BuildMulti-All and BuildMulti-Choice do differently; a row without one
+ * isn't built by that job.
+ *  - params: added to the row's;
  *  - retries: how often a known failure is retried, 1 by default;
- *  - params: added to the row's.
+ *  - pin: false to start the job without the pinned commit (All and Choice);
+ *  - cause: false to leave out UPSTREAM_BUILD_CAUSE (All and Choice);
+ *  - alias: the name in Choice's add-on table;
+ *  - noJob: offered in Choice, but there is no job to start;
+ *  - bare: only the ghprb parameters and no pinned commit (PR);
+ *  - noRevision: the PR as ghprbPullId instead of Revision (PR);
+ *  - onlyOn, notOn: the target branches it is built for (PR).
  */
 @Field final List PLATFORMS = [
-  [name: 'android-arm-docker', job: 'android-arm-docker', pr: [:]],
-  [name: 'android-arm64-docker', job: 'android-arm64-docker', pr: [:]],
-  [name: 'android-x86-docker', job: 'android-x86-docker', pr: [bare: true]],
+  [name: 'android-arm-docker', job: 'android-arm-docker', pr: [:], all: [:], choice: [pin: false]],
+  [name: 'android-arm64-docker', job: 'android-arm64-docker', pr: [:], all: [:], choice: [pin: false, cause: false]],
+  [name: 'android-x86-docker', job: 'android-x86-docker', pr: [bare: true], all: [:], choice: [pin: false]],
+  [name: 'FreeBSD', job: 'FreeBSD', all: [pin: false, cause: false],
+   choice: [params: [UPLOAD_RESULT: 'false', BUILD_BINARY_ADDONS: 'false']]],
   [name: 'LINUX-64-GL-docker', job: 'linux-docker',
-   params: [RENDERSYSTEM: 'gl', PLATFORM: 'Linux_x86_64', FILTER_TESTS: '-TestNetwork.PingHost'],
-   pr: [params: [RUN_TESTS: 'true']]],
+   params: [RENDERSYSTEM: 'gl', PLATFORM: 'Linux_x86_64', FILTER_TESTS: '-TestNetwork.PingHost', BUILD_BINARY_ADDONS: 'false'],
+   pr: [params: [RUN_TESTS: 'true']], all: [:], choice: [:]],
   [name: 'LINUX-64-GLES-docker', job: 'linux-docker',
-   params: [RENDERSYSTEM: 'gles', PLATFORM: 'Linux_x86_64', FILTER_TESTS: '-TestNetwork.PingHost'],
-   pr: [params: [RUN_TESTS: 'true']]],
+   params: [RENDERSYSTEM: 'gles', PLATFORM: 'Linux_x86_64', FILTER_TESTS: '-TestNetwork.PingHost', BUILD_BINARY_ADDONS: 'false'],
+   pr: [params: [RUN_TESTS: 'true']], all: [:], choice: [:]],
   [name: 'LINUX-arm-GLES', job: 'LINUX',
-   params: [RENDER_SYSTEM: 'gles', BUILD_HOST: 'arm-linux-gnueabihf', CORE_PLATFORM_NAME: 'wayland gbm'], pr: [:]],
-  [name: 'LINUX-aarch64-GLES-docker', job: 'linux-docker', params: [RENDERSYSTEM: 'gles', PLATFORM: 'Linux_arm64'],
-   pr: [:]],
-  [name: 'IOS-ARM64', job: 'IOS-ARM64', pr: [retries: 2]],
-  [name: 'TVOS', job: 'TVOS', pr: [retries: 2]],
-  [name: 'OSX-64', job: 'OSX-64', pr: [retries: 2]],
-  [name: 'OSX-ARM64', job: 'OSX-ARM64', pr: [retries: 2]],
-  [name: 'WIN-32', job: 'WIN-32', pr: [notOn: 'master']],
-  [name: 'WIN-64', job: 'WIN-64', pr: [:]],
-  [name: 'WIN-ARM64', job: 'WIN-ARM64', pr: [onlyOn: 'master']],
-  [name: 'WIN-UWP-64', job: 'WIN-UWP-64', pr: [:]],
-  [name: 'webos-docker', job: 'webos-docker', pr: [noRevision: true, params: [qualityGateThreshold: '2']]],
+   params: [RENDER_SYSTEM: 'gles', BUILD_HOST: 'arm-linux-gnueabihf', CORE_PLATFORM_NAME: 'wayland gbm'],
+   pr: [:], all: [:], choice: [pin: false, retries: 0, params: [BUILD_BINARY_ADDONS: 'false']]],
+  [name: 'LINUX-aarch64-GLES-docker', job: 'linux-docker',
+   params: [RENDERSYSTEM: 'gles', PLATFORM: 'Linux_arm64', BUILD_BINARY_ADDONS: 'false'],
+   pr: [:], all: [:], choice: [pin: false]],
+  [name: 'IOS-ARM64', job: 'IOS-ARM64', pr: [retries: 2], all: [:], choice: [alias: 'iOS-ARM64']],
+  [name: 'TVOS', job: 'TVOS', pr: [retries: 2], all: [:], choice: [pin: false]],
+  [name: 'OSX-64', job: 'OSX-64', pr: [retries: 2], all: [:], choice: [:]],
+  [name: 'OSX-ARM64', job: 'OSX-ARM64', pr: [retries: 2], all: [:], choice: [:]],
+  [name: 'WIN-32', job: 'WIN-32', pr: [notOn: 'master'], all: [:], choice: [:]],
+  [name: 'WIN-64', job: 'WIN-64', pr: [:], all: [pin: false], choice: [pin: false]],
+  [name: 'WIN-ARM64', job: 'WIN-ARM64', pr: [onlyOn: 'master'], all: [pin: false], choice: [pin: false]],
+  [name: 'WIN-UWP-32', job: 'WIN-UWP-32', choice: [:]],
+  [name: 'WIN-UWP-64', job: 'WIN-UWP-64', pr: [:], all: [:], choice: [:]],
+  [name: 'WIN-UWP-ARM', job: 'WIN-UWP-ARM', choice: [:]],
+  [name: 'wasm', job: 'wasm', all: [:], choice: [noJob: true]],
+  [name: 'webos-docker', job: 'webos-docker', pr: [noRevision: true, params: [qualityGateThreshold: '2']], all: [:],
+   choice: [pin: false]],
 ]
 
 /** The rows a BuildMulti job builds, each with its own settings for that job merged in. */
@@ -132,6 +145,15 @@ Map run(Map p, Map params, String pin, int retries, List rules, Closure report, 
     notify(report, [status: 'COMPLETED', result: 'ABORTED', title: 'Cancelled', url: env.BUILD_URL, runId: runId])
     throw e
   }
+}
+
+/** MultiJob's build result: FAILURE if any job did worse than UNSTABLE. */
+@NonCPS
+String combined(Collection results) {
+  if (results.any { !(it in ['SUCCESS', 'UNSTABLE']) }) {
+    return 'FAILURE'
+  }
+  return results.contains('UNSTABLE') ? 'UNSTABLE' : 'SUCCESS'
 }
 
 void notify(Closure report, Map event) {

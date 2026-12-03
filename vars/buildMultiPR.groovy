@@ -127,7 +127,7 @@ Map buildPR(int prId, Map pr, List platforms) {
     branches[platform.name] = { results[platform.name] = runPlatform(platform, ghprb, mergeSha, prId, rules, changed) }
   }
   parallel branches
-  return [result: combined(results.values()), results: results]
+  return [result: platformJobs.combined(results.values()), results: results]
 }
 
 String checkoutAndFormat(int prId) {
@@ -369,15 +369,6 @@ String warningsSummary(List warnings) {
     listed += "\n- and ${warnings.size() - 100} more"
   }
   return 'Warnings on lines this PR changed:\n\n' + listed
-}
-
-/** MultiJob's build result: FAILURE if any job did worse than UNSTABLE. */
-@NonCPS
-String combined(Collection results) {
-  if (results.any { !(it in ['SUCCESS', 'UNSTABLE']) }) {
-    return 'FAILURE'
-  }
-  return results.contains('UNSTABLE') ? 'UNSTABLE' : 'SUCCESS'
 }
 
 /** BuildMulti-PR's ghprb trigger rules, the author rule first. */

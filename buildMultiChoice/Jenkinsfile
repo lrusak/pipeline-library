@@ -1,0 +1,3 @@
+// Loaded by the BuildMulti-Choice-pipeline job.
+library 'buildKodi@master'
+buildMulti(choice: true)
