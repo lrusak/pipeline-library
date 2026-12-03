@@ -82,7 +82,7 @@ def call(Map config = [:]) {
 
   int prId = env.CHANGE_ID as int
   Map pr = pullRequest(currentBuild.rawBuild, prId)
-  String skip = skipReason(currentBuild.rawBuild, prId, pr, config.authors ?: [])
+  String skip = skipReason(currentBuild.rawBuild, prId, pr, ['Lukas Rusak'])
   if (skip) {
     echo skip
     currentBuild.result = 'NOT_BUILT'
