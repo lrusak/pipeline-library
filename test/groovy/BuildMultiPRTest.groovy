@@ -34,6 +34,7 @@ diff --git a/xbmc/Gone.cpp b/xbmc/Gone.cpp
         'TVOS', 'OSX-64', 'OSX-ARM64', 'WIN-64', 'WIN-ARM64', 'WIN-UWP-64', 'webos-docker']
 
     def script
+    def jobs
     Map pr
     List files = ['xbmc/Application.cpp']
     Map preCheckResult = [result: null, log: []]
@@ -75,6 +76,8 @@ diff --git a/xbmc/Gone.cpp b/xbmc/Gone.cpp
         helper.registerAllowedMethod('slackSend', [Map]) { Map m -> slack << m }
         helper.registerAllowedMethod('libraryResource', [String]) { String path -> new File("resources/${path}").text }
 
+        jobs = loadScript('vars/platformJobs.groovy')
+        binding.setVariable('platformJobs', jobs)
         script = loadScript('vars/buildMultiPR.groovy')
         pr = [head: 'headsha', author: 'Lukas Rusak', authorEmail: 'lukas@example.com', title: 'Fix the thing',
               body: '', base: 'master', source: 'fix-thing', login: 'lrusak',
@@ -93,21 +96,21 @@ diff --git a/xbmc/Gone.cpp b/xbmc/Gone.cpp
             return id ?: checks.size() as Long
         }
         script.metaClass.issuesOf = { String runId -> issues[runId.split('#')[0]] ?: [] }
-        script.metaClass.schedule = { String job, Map params, String pin, upstream ->
+        jobs.metaClass.schedule = { String job, Map params, String pin, upstream ->
             long id = scheduled.size() + 1
             scheduled << [job: job, params: params, pin: pin]
             items[id] = job
             return id
         }
-        script.metaClass.queueState = { Long id -> [state: 'STARTED', id: "${items[id]}#${id}".toString(), name: items[id]] }
-        script.metaClass.runState = { String runId ->
+        jobs.metaClass.queueState = { Long id -> [state: 'STARTED', id: "${items[id]}#${id}".toString(), name: items[id]] }
+        jobs.metaClass.runState = { String runId ->
             String job = runId.split('#')[0]
             List queue = results[job] ?: []
             [building: false, result: queue ? queue.remove(0) : 'SUCCESS', name: job]
         }
-        script.metaClass.isKnownFailure = { String runId, List rules -> rulesSeen = rules; knownFailure }
-        script.metaClass.stop = { Long itemId, String runId -> stopped << runId }
-        script.metaClass.lostPin = { String runId, String pin -> lostPins.contains(runId.split('#')[0]) }
+        jobs.metaClass.isKnownFailure = { String runId, List rules -> rulesSeen = rules; knownFailure }
+        jobs.metaClass.stop = { Long itemId, String runId -> stopped << runId }
+        jobs.metaClass.lostPin = { String runId, String pin -> lostPins.contains(runId.split('#')[0]) }
         script.metaClass.mergeCommit = { b, int id -> 'fedcba9876543210' }
         script.metaClass.reviewComments = { b, int id -> reviews++; [] }
     }
@@ -195,7 +198,7 @@ diff --git a/xbmc/Gone.cpp b/xbmc/Gone.cpp
     @Test
     void startsBuildMultiPRsPlatformsOnMaster() {
         script.call()
-        List names = MASTER_PLATFORMS.collect { name -> script.PLATFORMS.find { it.name == name }.job }
+        List names = MASTER_PLATFORMS.collect { name -> jobs.forMode('pr').find { it.name == name }.job }
         assert scheduledJobs() == names
     }
 
@@ -361,7 +364,7 @@ diff --git a/xbmc/Gone.cpp b/xbmc/Gone.cpp
 
     @Test
     void retryRulesMatchKnownFailures() {
-        List rules = script.retryRules(new File('resources/failures.txt').text)
+        List rules = jobs.retryRules(new File('resources/failures.txt').text)
         [
             'java.nio.channels.ClosedChannelException',
             'foo.obj : fatal error C1090: PDB API call failed, error code \'23\'',
@@ -371,24 +374,24 @@ diff --git a/xbmc/Gone.cpp b/xbmc/Gone.cpp
             'hdiutil: detach: drive not detached',
             'Agent went offline during the build',
         ].each { line ->
-            assert script.matchesAny(new BufferedReader(new StringReader("before\n${line}\nafter")), rules), line
+            assert jobs.matchesAny(new BufferedReader(new StringReader("before\n${line}\nafter")), rules), line
         }
     }
 
     @Test
     void retryRulesIgnoreOrdinaryFailures() {
-        List rules = script.retryRules(new File('resources/failures.txt').text)
+        List rules = jobs.retryRules(new File('resources/failures.txt').text)
         String log = '''xbmc/Application.cpp:42:5: error: use of undeclared identifier 'foo'
 [  FAILED  ] TestFileItem.GetPath (1 ms)
 make: *** [Makefile:123: all] Error 2
 ERROR: script returned exit code 2'''
-        assert !script.matchesAny(new BufferedReader(new StringReader(log)), rules)
+        assert !jobs.matchesAny(new BufferedReader(new StringReader(log)), rules)
     }
 
     @Test
     void retryRulesSkipBlankLines() {
-        assert script.retryRules('a\n\nb\n') == ['a', 'b']
-        assert !script.matchesAny(new BufferedReader(new StringReader('anything')), script.retryRules('\n'))
+        assert jobs.retryRules('a\n\nb\n') == ['a', 'b']
+        assert !jobs.matchesAny(new BufferedReader(new StringReader('anything')), jobs.retryRules('\n'))
     }
 
     @Test
@@ -441,8 +444,8 @@ ERROR: script returned exit code 2'''
         String log = '''Checking out Revision abcdef1234567890 (detached)
 ERROR: Could not checkout abcdef1234567890
 hudson.plugins.git.GitException: Command "git rev-parse abcdef1234567890^{commit}" returned status code 128:'''
-        assert script.matchesAny(new BufferedReader(new StringReader(log)), [script.checkoutFailure(MERGE_SHA)])
-        assert !script.matchesAny(new BufferedReader(new StringReader(log)), [script.checkoutFailure('0123456789abcdef')])
+        assert jobs.matchesAny(new BufferedReader(new StringReader(log)), [jobs.checkoutFailure(MERGE_SHA)])
+        assert !jobs.matchesAny(new BufferedReader(new StringReader(log)), [jobs.checkoutFailure('0123456789abcdef')])
     }
 
     @Test
@@ -474,7 +477,7 @@ hudson.plugins.git.GitException: Command "git rev-parse abcdef1234567890^{commit
 
     @Test
     void stopsTheRunningJobWhenAborted() {
-        script.metaClass.runState = { String runId ->
+        jobs.metaClass.runState = { String runId ->
             if (runId.startsWith('WIN-64#')) {
                 throw new FlowInterruptedException(Result.ABORTED)
             }
@@ -575,7 +578,7 @@ hudson.plugins.git.GitException: Command "git rev-parse abcdef1234567890^{commit
             new StringParameterDefinition('Revision', 'master', ''),
             new StringParameterDefinition('GITHUB_REPO', 'xbmc', ''),
         ]
-        Map values = script.parameterValues(definitions, [UPLOAD_RESULT: 'false', Revision: 'PR123',
+        Map values = jobs.parameterValues(definitions, [UPLOAD_RESULT: 'false', Revision: 'PR123',
             ghprbPullId: '123']).collectEntries { [(it.name): it] }
         assert values.UPLOAD_RESULT instanceof BooleanParameterValue
         assert values.UPLOAD_RESULT.value == false

@@ -9,22 +9,8 @@
  */
 
 import groovy.transform.Field
-import hudson.model.Action
-import hudson.model.Cause
-import hudson.model.CauseAction
-import hudson.model.Job
-import hudson.model.ParametersAction
-import hudson.model.ParameterDefinition
-import hudson.model.ParameterValue
-import hudson.model.ParametersDefinitionProperty
-import hudson.model.Queue
-import hudson.model.Result
 import hudson.model.Run
-import hudson.model.SimpleParameterDefinition
-import hudson.model.StringParameterValue
-import hudson.plugins.git.RevisionParameterAction
 import java.util.regex.Pattern
-import jenkins.model.Jenkins
 import org.jenkinsci.plugins.github_branch_source.Connector
 import org.jenkinsci.plugins.workflow.steps.FlowInterruptedException
 import org.kohsuke.github.GHCheckRun
@@ -56,32 +42,7 @@ import org.kohsuke.github.GitHub
     '.*/\\.gitignore', 'addons/.*', 'docs/.*', 'README\\.md', '.*/README\\.md', 'system/.*\\.xml',
     'system/shaders/.*', 'xbmc/*\\.dox']
 
-// BuildMulti-PR's enabled phase jobs, in its order. Its conditions on Leia, Nexus and Omega always
-// hold, as PRs to those branches are skipped.
 @Field final Map PR_PARAMS = [GITHUB_REPO: 'xbmc', UPLOAD_RESULT: 'false', BUILD_BINARY_ADDONS: 'false']
-@Field final List PLATFORMS = [
-  [name: 'android-arm-docker', job: 'android-arm-docker'],
-  [name: 'android-arm64-docker', job: 'android-arm64-docker'],
-  // Gets only BuildMulti-PR's own parameters and no pinned commit
-  [name: 'android-x86-docker', job: 'android-x86-docker', bare: true],
-  [name: 'LINUX-64-GL-docker', job: 'linux-docker',
-   params: [RENDERSYSTEM: 'gl', PLATFORM: 'Linux_x86_64', RUN_TESTS: 'true', FILTER_TESTS: '-TestNetwork.PingHost']],
-  [name: 'LINUX-64-GLES-docker', job: 'linux-docker',
-   params: [RENDERSYSTEM: 'gles', PLATFORM: 'Linux_x86_64', RUN_TESTS: 'true', FILTER_TESTS: '-TestNetwork.PingHost']],
-  [name: 'LINUX-arm-GLES', job: 'LINUX',
-   params: [RENDER_SYSTEM: 'gles', BUILD_HOST: 'arm-linux-gnueabihf', CORE_PLATFORM_NAME: 'wayland gbm']],
-  [name: 'LINUX-aarch64-GLES-docker', job: 'linux-docker', params: [RENDERSYSTEM: 'gles', PLATFORM: 'Linux_arm64']],
-  [name: 'IOS-ARM64', job: 'IOS-ARM64', retries: 2],
-  [name: 'TVOS', job: 'TVOS', retries: 2],
-  [name: 'OSX-64', job: 'OSX-64', retries: 2],
-  [name: 'OSX-ARM64', job: 'OSX-ARM64', retries: 2],
-  [name: 'WIN-32', job: 'WIN-32', notOn: 'master'],
-  [name: 'WIN-64', job: 'WIN-64'],
-  [name: 'WIN-ARM64', job: 'WIN-ARM64', onlyOn: 'master'],
-  [name: 'WIN-UWP-64', job: 'WIN-UWP-64'],
-  // Gets the PR as ghprbPullId instead of Revision
-  [name: 'webos-docker', job: 'webos-docker', noRevision: true, params: [qualityGateThreshold: '2']],
-]
 
 def call(Map config = [:]) {
   properties([
@@ -158,7 +119,7 @@ Map buildPR(int prId, Map pr, List platforms) {
   Map changed = changedLines(sh(returnStdout: true, script: 'git diff -U0 --no-color --no-ext-diff HEAD~ HEAD'))
 
   Map ghprb = ghprbParams(prId, pr)
-  List rules = retryRules(libraryResource('failures.txt'))
+  List rules = platformJobs.retryRules(libraryResource('failures.txt'))
   Map results = [:]
   Map branches = [:]
   for (Map p : platforms) {
@@ -211,69 +172,27 @@ done
   return sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
 }
 
-/** Starts a platform job, waits for it, and retries it as MultiJob does on a known failure. */
+/** Runs a platform job, reporting it in the platform's check. */
 String runPlatform(Map p, Map ghprb, String mergeSha, int prId, List rules, Map changed) {
-  Map params = jobParams(p, ghprb, prId)
-  String pin = p.bare ? null : mergeSha
-  int retries = (p.retries ?: 1) as int
-  Long itemId = null
-  String runId = null
-  int attempt = 0
-  try {
-    while (true) {
-      itemId = schedule(p.job, params, pin, currentBuild.rawBuild)
-      runId = null
-      Map s = [:]
-      waitUntil(initialRecurrencePeriod: 5000, quiet: true) {
-        s = queueState(itemId)
-        return s.state != 'QUEUED'
-      }
-      if (s.state != 'STARTED') {
-        echo "${p.name}: removed from the queue"
-        check(p.name, 'COMPLETED', 'CANCELLED', 'Removed from the queue', env.BUILD_URL)
-        return 'ABORTED'
-      }
-      runId = s.id
-      echo "${p.name}: started ${s.name} ${s.url}"
-      check(p.name, 'IN_PROGRESS', null, s.name, s.url)
-      waitUntil(initialRecurrencePeriod: 15000, quiet: true) {
-        s = runState(runId)
-        return !s.building
-      }
-      echo "${p.name}: ${s.name} finished with ${s.result}"
-      // GitHub replaces the merge commit whenever the target branch moves, so a job that queued
-      // long enough can't fetch the one it was pinned to
-      if (s.result == 'FAILURE' && pin && attempt < retries && lostPin(runId, pin)) {
-        attempt++
-        pin = mergeCommit(currentBuild.rawBuild, prId) ?: pin
-        echo "${p.name}: merge commit replaced, retrying on ${pin.take(7)} (${attempt} of ${retries})"
-        check(p.name, 'IN_PROGRESS', null, "${s.name}: merge commit replaced, retrying", s.url)
-        continue
-      }
-      if (s.result in ['UNSTABLE', 'FAILURE'] && isKnownFailure(runId, rules)) {
-        if (attempt < retries) {
-          attempt++
-          echo "${p.name}: known failure, retrying (${attempt} of ${retries})"
-          check(p.name, 'IN_PROGRESS', null, "${s.name}: ${s.result}, retrying", s.url)
-          continue
-        }
-        echo "${p.name}: known failure, no retries left"
-      }
-      List warnings = []
-      try {
-        warnings = newWarnings(issuesOf(runId), changed)
-      } catch (Exception e) {
-        echo "${p.name}: could not read the warnings: ${e}"
-      }
-      check(p.name, 'COMPLETED', conclusionOf(s.result), warningsTitle("${s.name}: ${s.result}", warnings), s.url,
-          warningsSummary(warnings), warnings)
-      return s.result
+  Closure report = { Map e ->
+    if (e.status != 'COMPLETED') {
+      check(p.name, e.status, null, e.title, e.url)
+      return
     }
-  } catch (FlowInterruptedException e) {
-    stop(itemId, runId)
-    check(p.name, 'COMPLETED', 'CANCELLED', 'Cancelled', env.BUILD_URL)
-    throw e
+    List warnings = []
+    if (e.done) {
+      try {
+        warnings = newWarnings(issuesOf(e.runId), changed)
+      } catch (Exception ex) {
+        echo "${p.name}: could not read the warnings: ${ex}"
+      }
+    }
+    check(p.name, 'COMPLETED', conclusionOf(e.result), warningsTitle(e.title, warnings), e.url,
+        warningsSummary(warnings), warnings)
   }
+  Map run = platformJobs.run(p, jobParams(p, ghprb, prId), p.bare ? null : mergeSha, (p.retries ?: 1) as int,
+      rules, report, { -> mergeCommit(currentBuild.rawBuild, prId) })
+  return run.result
 }
 
 void check(String name, String status, String conclusion, String title, String url) {
@@ -324,9 +243,10 @@ void notifySlack(String result, String title) {
       message: "${env.JOB_NAME} - ${currentBuild.displayName} ${m.status} after ${duration} (<${env.BUILD_URL}|Open>)\n${title}"
 }
 
+/** BuildMulti-PR's phase jobs. Its conditions on Leia, Nexus and Omega always hold: those PRs are skipped. */
 @NonCPS
 List platformsFor(String base) {
-  return PLATFORMS.findAll { p -> (!p.onlyOn || p.onlyOn == base) && (!p.notOn || p.notOn != base) }
+  return platformJobs.forMode('pr').findAll { p -> (!p.onlyOn || p.onlyOn == base) && (!p.notOn || p.notOn != base) }
 }
 
 /** The ghprb parameters BuildMulti-PR has and MultiJob passes on to every platform job. */
@@ -582,70 +502,6 @@ Long publishCheck(Run build, Long id, String name, String sha, String status, St
   }
 }
 
-/** Queues a platform build as MultiJob does: declared defaults, safe overrides, pinned commit. */
-@NonCPS
-Long schedule(String jobName, Map params, String pin, Run upstream) {
-  Job job = Jenkins.get().getItemByFullName(jobName, Job)
-  if (job == null) {
-    throw new IllegalStateException("job ${jobName} not found")
-  }
-  ParametersDefinitionProperty definitions = job.getProperty(ParametersDefinitionProperty)
-  List values = parameterValues(definitions?.parameterDefinitions ?: [], params)
-
-  List<Action> actions = [
-    new ParametersAction(values, params.keySet()),
-    new CauseAction(new Cause.UpstreamCause(upstream)),
-  ]
-  if (pin) {
-    actions.add(new RevisionParameterAction(pin))
-  }
-  def result = Queue.getInstance().schedule2((Queue.Task) job, 0, actions)
-  if (result.item == null) {
-    throw new IllegalStateException("${jobName} was refused by the queue")
-  }
-  return result.item.id
-}
-
-/**
- * The job's declared defaults, overridden by the given values. A value is created by the job's own
- * definition of it, so a boolean parameter gets a boolean; the rest are strings.
- */
-@NonCPS
-List<ParameterValue> parameterValues(List<ParameterDefinition> definitions, Map params) {
-  Map values = [:]
-  definitions.each { d ->
-    def value = d.defaultParameterValue
-    if (value != null) {
-      values[d.name] = value
-    }
-  }
-  params.each { k, v ->
-    def d = definitions.find { it.name == k }
-    values[k] = d instanceof SimpleParameterDefinition ? d.createValue(v.toString()) :
-        new StringParameterValue(k, v.toString())
-  }
-  return new ArrayList(values.values())
-}
-
-@NonCPS
-Map queueState(Long itemId) {
-  def item = Queue.getInstance().getItem(itemId)
-  if (item == null) {
-    return [state: 'LOST']
-  }
-  if (item instanceof Queue.LeftItem) {
-    if (item.isCancelled()) {
-      return [state: 'CANCELLED']
-    }
-    Run run = item.getExecutable() as Run
-    if (run == null) {
-      return [state: 'QUEUED']
-    }
-    return [state: 'STARTED', id: run.externalizableId, url: run.absoluteUrl, name: run.fullDisplayName]
-  }
-  return [state: 'QUEUED']
-}
-
 /** Every issue the Warnings plugin recorded on a run. */
 @NonCPS
 List issuesOf(String runId) {
@@ -659,87 +515,10 @@ List issuesOf(String runId) {
   return issues
 }
 
-@NonCPS
-Map runState(String runId) {
-  Run run = Run.fromExternalizableId(runId)
-  return [building: run.isBuilding(), result: run.result?.toString() ?: 'FAILURE', url: run.absoluteUrl,
-          name: run.fullDisplayName]
-}
-
-/** The retry rules, one regular expression per line. A blank line would match every log. */
-@NonCPS
-List<String> retryRules(String text) {
-  return text.readLines().findAll { !it.isEmpty() }
-}
-
-/** MultiJob's retry rule: a line of the log matches one of the failure rules. */
-@NonCPS
-boolean isKnownFailure(String runId, List<String> rules) {
-  Run run = Run.fromExternalizableId(runId)
-  BufferedReader reader = new BufferedReader(run.logReader)
-  try {
-    return matchesAny(reader, rules)
-  } finally {
-    reader.close()
-  }
-}
-
-/** The run's checkout failed because its pinned commit could not be fetched. */
-@NonCPS
-boolean lostPin(String runId, String pin) {
-  Run run = Run.fromExternalizableId(runId)
-  BufferedReader reader = new BufferedReader(run.logReader)
-  try {
-    return matchesAny(reader, [checkoutFailure(pin)])
-  } finally {
-    reader.close()
-  }
-}
-
-/** The git plugin's error when the pinned commit is missing. */
-@NonCPS
-String checkoutFailure(String pin) {
-  return Pattern.quote("rev-parse ${pin}^{commit}\" returned status code 128")
-}
-
 /** The PR's current test merge commit. */
 @NonCPS
 String mergeCommit(Run build, int prId) {
   return withRepo(build) { GHRepository repo -> repo.getPullRequest(prId).getMergeCommitSha() }
-}
-
-@NonCPS
-boolean matchesAny(BufferedReader log, List<String> rules) {
-  List<Pattern> patterns = rules.collect { Pattern.compile(it) }
-  String line
-  while ((line = log.readLine()) != null) {
-    if (patterns.any { it.matcher(line).find() }) {
-      return true
-    }
-  }
-  return false
-}
-
-@NonCPS
-void stop(Long itemId, String runId) {
-  Run run = runId ? Run.fromExternalizableId(runId) : null
-  if (run == null && itemId != null) {
-    def item = Queue.getInstance().getItem(itemId)
-    if (item instanceof Queue.LeftItem) {
-      // Started since the queue was last polled
-      run = item.getExecutable() as Run
-    } else if (item != null) {
-      Queue.getInstance().cancel(item)
-    }
-  }
-  if (run?.isBuilding()) {
-    def executor = run.getExecutor()
-    if (executor) {
-      executor.interrupt(Result.ABORTED)
-    } else if (run.respondsTo('doStop')) {
-      run.doStop()
-    }
-  }
 }
 
 /** BuildMulti-PR's post-build script: the log-format review and the style diff comment. */
