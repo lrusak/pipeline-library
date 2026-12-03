@@ -1,5 +1,9 @@
 import com.lesfurets.jenkins.unit.BasePipelineTest
+import hudson.model.BooleanParameterDefinition
+import hudson.model.BooleanParameterValue
 import hudson.model.Result
+import hudson.model.StringParameterDefinition
+import hudson.model.StringParameterValue
 import org.jenkinsci.plugins.workflow.steps.FlowInterruptedException
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -559,5 +563,26 @@ hudson.plugins.git.GitException: Command "git rev-parse abcdef1234567890^{commit
         script.metaClass.issuesOf = { String runId -> throw new IllegalStateException('no warnings plugin') }
         script.call()
         assert lastChecks()['WIN-64'] == ['COMPLETED', 'SUCCESS', 'WIN-64: SUCCESS']
+    }
+
+    // Parameter values
+
+    @Test
+    void createsValuesByTheJobsDefinitions() {
+        List definitions = [
+            new BooleanParameterDefinition('UPLOAD_RESULT', true, ''),
+            new BooleanParameterDefinition('RUN_TESTS', false, ''),
+            new StringParameterDefinition('Revision', 'master', ''),
+            new StringParameterDefinition('GITHUB_REPO', 'xbmc', ''),
+        ]
+        Map values = script.parameterValues(definitions, [UPLOAD_RESULT: 'false', Revision: 'PR123',
+            ghprbPullId: '123']).collectEntries { [(it.name): it] }
+        assert values.UPLOAD_RESULT instanceof BooleanParameterValue
+        assert values.UPLOAD_RESULT.value == false
+        assert values.RUN_TESTS.value == false
+        assert values.Revision.value == 'PR123'
+        assert values.GITHUB_REPO.value == 'xbmc'
+        assert values.ghprbPullId instanceof StringParameterValue
+        assert values.ghprbPullId.value == '123'
     }
 }

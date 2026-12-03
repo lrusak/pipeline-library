@@ -14,10 +14,13 @@ import hudson.model.Cause
 import hudson.model.CauseAction
 import hudson.model.Job
 import hudson.model.ParametersAction
+import hudson.model.ParameterDefinition
+import hudson.model.ParameterValue
 import hudson.model.ParametersDefinitionProperty
 import hudson.model.Queue
 import hudson.model.Result
 import hudson.model.Run
+import hudson.model.SimpleParameterDefinition
 import hudson.model.StringParameterValue
 import hudson.plugins.git.RevisionParameterAction
 import java.util.regex.Pattern
@@ -586,18 +589,11 @@ Long schedule(String jobName, Map params, String pin, Run upstream) {
   if (job == null) {
     throw new IllegalStateException("job ${jobName} not found")
   }
-  Map values = [:]
   ParametersDefinitionProperty definitions = job.getProperty(ParametersDefinitionProperty)
-  definitions?.parameterDefinitions?.each { d ->
-    def value = d.defaultParameterValue
-    if (value != null) {
-      values[d.name] = value
-    }
-  }
-  params.each { k, v -> values[k] = new StringParameterValue(k, v.toString()) }
+  List values = parameterValues(definitions?.parameterDefinitions ?: [], params)
 
   List<Action> actions = [
-    new ParametersAction(new ArrayList(values.values()), params.keySet()),
+    new ParametersAction(values, params.keySet()),
     new CauseAction(new Cause.UpstreamCause(upstream)),
   ]
   if (pin) {
@@ -608,6 +604,27 @@ Long schedule(String jobName, Map params, String pin, Run upstream) {
     throw new IllegalStateException("${jobName} was refused by the queue")
   }
   return result.item.id
+}
+
+/**
+ * The job's declared defaults, overridden by the given values. A value is created by the job's own
+ * definition of it, so a boolean parameter gets a boolean; the rest are strings.
+ */
+@NonCPS
+List<ParameterValue> parameterValues(List<ParameterDefinition> definitions, Map params) {
+  Map values = [:]
+  definitions.each { d ->
+    def value = d.defaultParameterValue
+    if (value != null) {
+      values[d.name] = value
+    }
+  }
+  params.each { k, v ->
+    def d = definitions.find { it.name == k }
+    values[k] = d instanceof SimpleParameterDefinition ? d.createValue(v.toString()) :
+        new StringParameterValue(k, v.toString())
+  }
+  return new ArrayList(values.values())
 }
 
 @NonCPS
