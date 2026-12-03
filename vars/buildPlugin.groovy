@@ -65,7 +65,7 @@ def call(Map addonParams = [:])
 
 	def deployPlatforms = tickedPlatforms(params, PLATFORMS_DEPLOY)
 	def platforms = addonParams.containsKey('platforms') && addonParams.platforms.metaClass.respondsTo('each') && addonParams.platforms.every{ p -> p in PLATFORMS_VALID } ? addonParams.platforms : PLATFORMS_VALID.keySet()
-	def deploy = addonParams.containsKey('deploy') && addonParams.deploy.metaClass.respondsTo('each') ? addonParams.deploy.findAll{ d -> d in platforms && d in PLATFORMS_DEPLOY && d in deployPlatforms } : PLATFORMS_DEPLOY
+	def deploy = deployFor(addonParams, platforms, deployPlatforms)
 	def addon = env.JOB_NAME.tokenize('/')[1]
 	/**
 	 * Definition in case if an addon source code contains several addons,
@@ -257,6 +257,12 @@ def call(Map addonParams = [:])
 def tickedPlatforms(params, List platforms)
 {
 	return platforms.findAll{ p -> params["deploy-${p}".toString()] != false }
+}
+
+@NonCPS
+def deployFor(Map addonParams, platforms, List deployPlatforms)
+{
+	return addonParams.containsKey('deploy') && addonParams.deploy.metaClass.respondsTo('each') ? addonParams.deploy.findAll{ d -> d in platforms && d in deployPlatforms } : deployPlatforms
 }
 
 def slackNotifier(String buildResult, String platform)

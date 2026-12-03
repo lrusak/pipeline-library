@@ -122,6 +122,17 @@ class BuildPluginTest extends BasePipelineTest {
     }
 
     @Test
+    void deploysTickedPlatformsWithoutADeployParam() {
+        assert script.deployFor([:], ['android-armv7', 'osx-arm64'], ['osx-arm64']) == ['osx-arm64']
+    }
+
+    @Test
+    void deploysTheDeployParamsTickedPlatforms() {
+        assert script.deployFor([deploy: ['android-armv7', 'osx-arm64', 'ios-armv7']],
+            ['android-armv7', 'osx-arm64', 'ios-armv7'], ['android-armv7', 'windows-x86_64']) == ['android-armv7']
+    }
+
+    @Test
     void notifiesSlackPerPlatform() {
         script.slackNotifier('FAILURE', 'osx-arm64')
         script.slackNotifier(null, 'windows-x86_64')
