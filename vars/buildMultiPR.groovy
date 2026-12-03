@@ -1,7 +1,8 @@
 /*
  * Builds an xbmc/xbmc pull request on every platform the way the freestyle BuildMulti-PR job does:
  * the same skip rules, pre-checks, clang-format diffs, platform jobs and parameters, retries,
- * `default` commit status, review comments and Slack messages.
+ * review comments and Slack messages. Results are reported as one GitHub check per platform and
+ * a summary check.
  *
  * Run by a multibranch job over xbmc/xbmc's pull requests. With `authors`, it builds only pull
  * requests whose head commit is by one of them; BuildMulti-PR skips the same authors.
@@ -23,7 +24,8 @@ import java.util.regex.Pattern
 import jenkins.model.Jenkins
 import org.jenkinsci.plugins.github_branch_source.Connector
 import org.jenkinsci.plugins.workflow.steps.FlowInterruptedException
-import org.kohsuke.github.GHCommitState
+import org.kohsuke.github.GHCheckRun
+import org.kohsuke.github.GHCheckRunBuilder
 import org.kohsuke.github.GHIssueState
 import org.kohsuke.github.GHPullRequest
 import org.kohsuke.github.GHPullRequestReviewBuilder
@@ -35,6 +37,11 @@ import org.kohsuke.github.GitHub
 @Field final String GITHUB_APP_ID = 'github-app-xbmc'
 // BuildMulti-PR posts as jenkins4kodi, this job as the GitHub App
 @Field final List BOT_LOGINS = ['jenkins4kodi', 'jenkins-xbmc[bot]']
+@Field final String SUMMARY_CHECK = 'BuildMulti-PR'
+// The PR head the checks are on, and each check's run id once created
+@Field String headSha = null
+@Field Map checkRuns = [:]
+@Field Set finishedChecks = []
 
 // BuildMulti-PR's ghprb trigger settings
 @Field final List SKIP_LABELS = ['No-Jenkins', 'No Jenkins', 'Jenkins: Ignore', 'Stale']
@@ -89,46 +96,58 @@ def call(Map config = [:]) {
     return
   }
   currentBuild.description = pr.title
-  setStatus(pr.head, 'PENDING', 'Build triggered for merge commit.')
+  headSha = pr.head
+  List platforms = platformsFor(pr.base)
+  for (Map p : platforms) {
+    check(p.name, 'QUEUED', null, 'Waiting for the build', env.BUILD_URL)
+  }
+  check(SUMMARY_CHECK, 'QUEUED', null, 'Waiting for a builder', env.BUILD_URL)
 
-  String result
+  Map built
   try {
     // The category BuildMulti-PR is in, so only one PR builds at a time across both jobs
     throttle(['BuildMulti']) {
       node('buildall') {
         timeout(time: 150, unit: 'MINUTES') {
           ws('workspace/BuildMulti-PR-pipeline') {
-            setStatus(pr.head, 'PENDING', 'Build started for merge commit.')
-            result = buildPR(prId, pr)
+            check(SUMMARY_CHECK, 'IN_PROGRESS', null, 'Building', env.BUILD_URL)
+            built = buildPR(prId, pr, platforms)
           }
         }
       }
     }
   } catch (Exception e) {
-    setStatus(pr.head, 'FAILURE', 'Build finished. ')
+    finishChecks(platforms, 'CANCELLED', 'Cancelled')
+    finishChecks([[name: SUMMARY_CHECK]], e instanceof FlowInterruptedException ? 'CANCELLED' : 'FAILURE',
+        e instanceof FlowInterruptedException ? 'Cancelled' : "Build error: ${e.message}")
     throw e
   }
+  String result = built.result
   if (result == 'NOT_BUILT') {
+    finishChecks(platforms + [[name: SUMMARY_CHECK]], 'CANCELLED', built.reason)
     currentBuild.result = result
     return
   }
+  finishChecks(platforms, 'CANCELLED', built.reason ?: 'Not built')
 
   reviewComments(currentBuild.rawBuild, prId).each { echo it }
-  setStatus(pr.head, result == 'SUCCESS' ? 'SUCCESS' : 'FAILURE', 'Build finished. ')
+  check(SUMMARY_CHECK, 'COMPLETED', result == 'SUCCESS' ? 'SUCCESS' : 'FAILURE',
+      built.reason ?: summaryTitle(built.results), env.BUILD_URL)
   if (result != 'SUCCESS') {
     currentBuild.result = result
   }
   notifySlack(result, pr.title)
 }
 
-String buildPR(int prId, Map pr) {
+/** Builds the PR; the result, each platform's result, and why it stopped early, if it did. */
+Map buildPR(int prId, Map pr, List platforms) {
   if (mergeableUnknown(currentBuild.rawBuild, prId)) {
     sleep 10
   }
-  Map check = preCheck(currentBuild.rawBuild, prId)
-  check.log.each { echo it }
-  if (check.result) {
-    return check.result
+  Map pre = preCheck(currentBuild.rawBuild, prId)
+  pre.log.each { echo it }
+  if (pre.result) {
+    return [result: pre.result, results: [:], reason: pre.log.join('\n') ?: null]
   }
 
   String mergeSha = checkoutAndFormat(prId)
@@ -138,12 +157,12 @@ String buildPR(int prId, Map pr) {
   List rules = retryRules(libraryResource('failures.txt'))
   Map results = [:]
   Map branches = [:]
-  for (Map p : platformsFor(pr.base)) {
+  for (Map p : platforms) {
     Map platform = p
     branches[platform.name] = { results[platform.name] = runPlatform(platform, ghprb, mergeSha, prId, rules) }
   }
   parallel branches
-  return combined(results.values())
+  return [result: combined(results.values()), results: results]
 }
 
 String checkoutAndFormat(int prId) {
@@ -207,10 +226,12 @@ String runPlatform(Map p, Map ghprb, String mergeSha, int prId, List rules) {
       }
       if (s.state != 'STARTED') {
         echo "${p.name}: removed from the queue"
+        check(p.name, 'COMPLETED', 'CANCELLED', 'Removed from the queue', env.BUILD_URL)
         return 'ABORTED'
       }
       runId = s.id
       echo "${p.name}: started ${s.name} ${s.url}"
+      check(p.name, 'IN_PROGRESS', null, s.name, s.url)
       waitUntil(initialRecurrencePeriod: 15000, quiet: true) {
         s = runState(runId)
         return !s.building
@@ -222,29 +243,47 @@ String runPlatform(Map p, Map ghprb, String mergeSha, int prId, List rules) {
         attempt++
         pin = mergeCommit(currentBuild.rawBuild, prId) ?: pin
         echo "${p.name}: merge commit replaced, retrying on ${pin.take(7)} (${attempt} of ${retries})"
+        check(p.name, 'IN_PROGRESS', null, "${s.name}: merge commit replaced, retrying", s.url)
         continue
       }
       if (s.result in ['UNSTABLE', 'FAILURE'] && isKnownFailure(runId, rules)) {
         if (attempt < retries) {
           attempt++
           echo "${p.name}: known failure, retrying (${attempt} of ${retries})"
+          check(p.name, 'IN_PROGRESS', null, "${s.name}: ${s.result}, retrying", s.url)
           continue
         }
         echo "${p.name}: known failure, no retries left"
       }
+      check(p.name, 'COMPLETED', conclusionOf(s.result), "${s.name}: ${s.result}", s.url)
       return s.result
     }
   } catch (FlowInterruptedException e) {
     stop(itemId, runId)
+    check(p.name, 'COMPLETED', 'CANCELLED', 'Cancelled', env.BUILD_URL)
     throw e
   }
 }
 
-void setStatus(String sha, String state, String description) {
+/** Creates or updates the PR head's check of that name. A GitHub error never fails the build. */
+void check(String name, String status, String conclusion, String title, String url) {
   try {
-    publishStatus(currentBuild.rawBuild, sha, state, description, env.BUILD_URL)
+    checkRuns[name] = publishCheck(currentBuild.rawBuild, checkRuns[name] as Long, name, headSha, status,
+        conclusion, title, url)
+    if (status == 'COMPLETED') {
+      finishedChecks.add(name)
+    }
   } catch (Exception e) {
-    echo "Could not set the default status: ${e}"
+    echo "Could not publish check ${name}: ${e}"
+  }
+}
+
+/** Completes the checks that haven't finished, such as those of platforms that never started. */
+void finishChecks(List platforms, String conclusion, String title) {
+  for (Map p : platforms) {
+    if (!finishedChecks.contains(p.name)) {
+      check(p.name, 'COMPLETED', conclusion, title, env.BUILD_URL)
+    }
   }
 }
 
@@ -302,6 +341,26 @@ Map jobParams(Map p, Map ghprb, int prId) {
     params.putAll(p.params ?: [:])
   }
   return params
+}
+
+/** A check's conclusion for a job result. UNSTABLE fails it, as it did the `default` status. */
+@NonCPS
+String conclusionOf(String result) {
+  switch (result) {
+    case 'SUCCESS':
+      return 'SUCCESS'
+    case 'ABORTED':
+    case 'NOT_BUILT':
+      return 'CANCELLED'
+    default:
+      return 'FAILURE'
+  }
+}
+
+@NonCPS
+String summaryTitle(Map results) {
+  Map counts = results.values().countBy { it ?: 'UNKNOWN' }
+  return counts.collect { k, v -> "${v} ${k.toLowerCase()}" }.join(', ') ?: 'No platform built'
 }
 
 /** MultiJob's build result: FAILURE if any job did worse than UNSTABLE. */
@@ -412,10 +471,20 @@ Map preCheck(Run build, int prId) {
   }
 }
 
+/** Creates a check run, or updates it when it already has an id; returns its id. */
 @NonCPS
-void publishStatus(Run build, String sha, String state, String description, String url) {
-  withRepo(build) { GHRepository repo ->
-    repo.createCommitStatus(sha, GHCommitState.valueOf(state), url, description, 'default')
+Long publishCheck(Run build, Long id, String name, String sha, String status, String conclusion, String title,
+    String url) {
+  return withRepo(build) { GHRepository repo ->
+    def builder = id == null ? repo.createCheckRun(name, sha) : repo.updateCheckRun(id)
+    builder.withStatus(GHCheckRun.Status.valueOf(status))
+    builder.withDetailsURL(url)
+    if (conclusion) {
+      builder.withConclusion(GHCheckRun.Conclusion.valueOf(conclusion))
+      builder.withCompletedAt(new Date())
+    }
+    builder.add(new GHCheckRunBuilder.Output(title, title))
+    return builder.create().id
   }
 }
 

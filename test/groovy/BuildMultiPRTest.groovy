@@ -23,7 +23,8 @@ class BuildMultiPRTest extends BasePipelineTest {
     // Jobs whose checkout can't find the pinned merge commit
     List lostPins = []
     List scheduled = []
-    List statuses = []
+    // Every check update: [name, status, conclusion, title]
+    List checks = []
     List slack = []
     List stopped = []
     int reviews = 0
@@ -57,8 +58,11 @@ class BuildMultiPRTest extends BasePipelineTest {
         script.metaClass.withRepo = { b, Closure c -> files }
         script.metaClass.mergeableUnknown = { b, int id -> false }
         script.metaClass.preCheck = { b, int id -> preCheckResult }
-        script.metaClass.publishStatus = { b, String sha, String state, String text, String url ->
-            statuses << [sha, state, text]
+        script.metaClass.publishCheck = { b, Long id, String name, String sha, String status, String conclusion,
+            String title, String url ->
+            assert sha == 'headsha'
+            checks << [name, status, conclusion, title]
+            return id ?: checks.size() as Long
         }
         script.metaClass.schedule = { String job, Map params, String pin, upstream ->
             long id = scheduled.size() + 1
@@ -87,6 +91,11 @@ class BuildMultiPRTest extends BasePipelineTest {
         scheduled*.job
     }
 
+    /** The last update of each check. */
+    Map lastChecks() {
+        checks.collectEntries { [(it[0]): it.drop(1)] }
+    }
+
     Map paramsOf(String job, Map match = [:]) {
         scheduled.find { it.job == job && match.every { k, v -> it.params[k] == v } }
     }
@@ -97,7 +106,7 @@ class BuildMultiPRTest extends BasePipelineTest {
     void skipsOtherAuthorsWithoutAStatus() {
         script.call(authors: ['Someone Else'])
         assert result() == 'NOT_BUILT'
-        assert statuses.isEmpty()
+        assert checks.isEmpty()
         assert scheduled.isEmpty()
     }
 
@@ -213,11 +222,9 @@ class BuildMultiPRTest extends BasePipelineTest {
         script.call()
         assert result() != 'FAILURE'
         assert binding.getVariable('currentBuild').displayName == 'pr123-abcdef1-7'
-        assert statuses == [
-            ['headsha', 'PENDING', 'Build triggered for merge commit.'],
-            ['headsha', 'PENDING', 'Build started for merge commit.'],
-            ['headsha', 'SUCCESS', 'Build finished. '],
-        ]
+        assert lastChecks().keySet() == (MASTER_PLATFORMS + 'BuildMulti-PR') as Set
+        assert lastChecks()['BuildMulti-PR'] == ['COMPLETED', 'SUCCESS', '15 success']
+        assert lastChecks()['WIN-64'] == ['COMPLETED', 'SUCCESS', 'WIN-64: SUCCESS']
         assert reviews == 1
         assert slack.size() == 1
         assert slack[0].color == 'good'
@@ -230,7 +237,8 @@ class BuildMultiPRTest extends BasePipelineTest {
         results['WIN-64'] = ['UNSTABLE']
         script.call()
         assert result() == 'UNSTABLE'
-        assert statuses.last() == ['headsha', 'FAILURE', 'Build finished. ']
+        assert lastChecks()['WIN-64'] == ['COMPLETED', 'FAILURE', 'WIN-64: UNSTABLE']
+        assert lastChecks()['BuildMulti-PR'] == ['COMPLETED', 'FAILURE', '14 success, 1 unstable']
         assert slack[0].color == 'warning'
         assert slack[0].message.contains(' Unstable after ')
     }
@@ -240,7 +248,8 @@ class BuildMultiPRTest extends BasePipelineTest {
         results['OSX-64'] = ['FAILURE']
         script.call()
         assert result() == 'FAILURE'
-        assert statuses.last() == ['headsha', 'FAILURE', 'Build finished. ']
+        assert lastChecks()['OSX-64'] == ['COMPLETED', 'FAILURE', 'OSX-64: FAILURE']
+        assert lastChecks()['BuildMulti-PR'][1] == 'FAILURE'
         assert slack[0].color == 'danger'
         assert slack[0].message.contains(' Failure after ')
     }
@@ -265,6 +274,7 @@ class BuildMultiPRTest extends BasePipelineTest {
         results['TVOS'] = ['ABORTED']
         script.call()
         assert result() == 'FAILURE'
+        assert lastChecks()['TVOS'] == ['COMPLETED', 'CANCELLED', 'TVOS: ABORTED']
     }
 
     // Pre-checks
@@ -276,7 +286,8 @@ class BuildMultiPRTest extends BasePipelineTest {
         assert result() == 'ABORTED'
         assert scheduled.isEmpty()
         assert reviews == 1
-        assert statuses.last() == ['headsha', 'FAILURE', 'Build finished. ']
+        assert lastChecks()['BuildMulti-PR'] == ['COMPLETED', 'FAILURE', 'ERROR: This PR has merge conflicts']
+        assert lastChecks()['WIN-64'] == ['COMPLETED', 'CANCELLED', 'ERROR: This PR has merge conflicts']
         assert slack.isEmpty()
     }
 
@@ -288,6 +299,7 @@ class BuildMultiPRTest extends BasePipelineTest {
         assert scheduled.isEmpty()
         assert reviews == 0
         assert slack.isEmpty()
+        assert lastChecks().values().every { it[0..1] == ['COMPLETED', 'CANCELLED'] }
     }
 
     // Retries
@@ -360,6 +372,25 @@ ERROR: script returned exit code 2'''
     }
 
     @Test
+    void showsARetryInTheCheck() {
+        knownFailure = true
+        results['WIN-64'] = ['FAILURE', 'SUCCESS']
+        script.call()
+        List win = checks.findAll { it[0] == 'WIN-64' }
+        assert win*.get(1) == ['QUEUED', 'IN_PROGRESS', 'IN_PROGRESS', 'IN_PROGRESS', 'COMPLETED']
+        assert win[2][3] == 'WIN-64: FAILURE, retrying'
+    }
+
+    @Test
+    void keepsBuildingWhenGitHubRefusesACheck() {
+        script.metaClass.publishCheck = { b, Long id, String name, String sha, String status, String conclusion,
+            String title, String url -> throw new IOException('rate limited') }
+        script.call()
+        assert scheduledJobs().size() == MASTER_PLATFORMS.size()
+        assert slack[0].color == 'good'
+    }
+
+    @Test
     void retriesALostPinOnlyWithinTheRetries() {
         lostPins << 'WIN-64'
         results['WIN-64'] = ['FAILURE', 'FAILURE', 'SUCCESS']
@@ -407,7 +438,8 @@ hudson.plugins.git.GitException: Command "git rev-parse abcdef1234567890^{commit
     void setsAFailedStatusWhenTheBuildErrors() {
         script.metaClass.preCheck = { b, int id -> throw new IllegalStateException('GitHub is down') }
         assertThrows(IllegalStateException) { script.call() }
-        assert statuses.last() == ['headsha', 'FAILURE', 'Build finished. ']
+        assert lastChecks()['BuildMulti-PR'] == ['COMPLETED', 'FAILURE', 'Build error: GitHub is down']
+        assert lastChecks()['WIN-64'] == ['COMPLETED', 'CANCELLED', 'Cancelled']
         assert slack.isEmpty()
     }
 
@@ -422,7 +454,9 @@ hudson.plugins.git.GitException: Command "git rev-parse abcdef1234567890^{commit
         // JenkinsPipelineUnit's parallel rethrows a branch's exception as a RuntimeException
         assertThrows(Exception) { script.call() }
         assert stopped.any { it.startsWith('WIN-64#') }
-        assert statuses.last() == ['headsha', 'FAILURE', 'Build finished. ']
+        // Every check completes; the summary can't be checked for CANCELLED, as the abort arrives rewrapped
+        assert lastChecks().values().every { it[0] == 'COMPLETED' }
+        assert lastChecks()['WIN-64'] == ['COMPLETED', 'CANCELLED', 'Cancelled']
         assert reviews == 0
     }
 }
