@@ -1,0 +1,4 @@
+// Loaded by the BuildMulti-PR-pipeline multibranch job through the Remote Jenkinsfile Provider.
+// Until the cutover it builds only PRs by these authors, which BuildMulti-PR skips.
+library 'buildKodi@master'
+buildMultiPR(authors: ['Malard'])
