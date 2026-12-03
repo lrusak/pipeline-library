@@ -1,0 +1,35 @@
+plugins {
+    id 'groovy'
+}
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.jenkins-ci.org/public/' }
+}
+
+sourceSets {
+    test {
+        groovy { srcDirs = ['test'] }
+    }
+}
+
+dependencies {
+    testImplementation 'org.codehaus.groovy:groovy-all:2.4.21'
+    testImplementation 'com.lesfurets:jenkins-pipeline-unit:1.31'
+    testImplementation 'org.junit.jupiter:junit-jupiter:6.1.1'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    // Only for the classes the library imports; the tests replace every call into them
+    testImplementation 'org.jenkins-ci.main:jenkins-core:2.528.2'
+    testImplementation 'jakarta.servlet:jakarta.servlet-api:5.0.0'
+    testImplementation 'org.jenkins-ci.plugins.workflow:workflow-step-api:724.v538c2362b_dfb_@jar'
+    testImplementation 'org.jenkins-ci.plugins:git:5.11.0@jar'
+    testImplementation 'org.jenkins-ci.plugins:github-branch-source:1917.v9ee8a_39b_3d0d@jar'
+    testImplementation 'org.kohsuke:github-api:1.330'
+}
+
+test {
+    useJUnitPlatform()
+    // The tests load the library from source, outside the test source set
+    inputs.dir('vars')
+}
