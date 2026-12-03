@@ -1,7 +1,8 @@
 /*
  * Builds a revision on every platform the way the freestyle BuildMulti-All job does, or on the
- * platforms ticked the way BuildMulti-Choice does with `choice: true`: the same parameters, pinned
- * commit, retries, binary add-on table and Slack messages.
+ * platforms ticked the way BuildMulti-Choice does with `choice: true`: the same parameters,
+ * retries, binary add-on table and Slack messages. Every platform job gets the pinned commit and
+ * the build cause.
  *
  * `cron` is BuildMulti-All's timer. Leave it out until the pipeline takes over the nightly, or both
  * jobs build it.
@@ -45,11 +46,7 @@ def call(Map config = [:]) {
   // The first build has no parameters yet, so it takes the defaults
   Map current = currentParams(params)
   if (isChoice) {
-    List chosen = ticked(platforms, params)
-    for (String name : joblessNames(chosen)) {
-      echo "${name} is ticked, but there is no ${name} job to start"
-    }
-    platforms = withJobs(chosen)
+    platforms = ticked(platforms, params)
   }
   String cause = buildCause(currentBuild.rawBuild)
 
@@ -65,10 +62,10 @@ def call(Map config = [:]) {
       for (Map p : platforms) {
         Map platform = p
         branches[platform.name] = {
-          Map run = platformJobs.run(platform, jobParams(platform, current, cause), platform.pin == false ? null : sha,
+          Map run = platformJobs.run(platform, jobParams(platform, current, cause), sha,
               platform.containsKey('retries') ? platform.retries as int : 1, rules, null, null)
           results[platform.name] = run.result
-          runs[platform.alias ?: platform.name] = run.runId
+          runs[platform.name] = run.runId
         }
       }
       parallel branches
@@ -129,21 +126,9 @@ List ticked(List platforms, Map params) {
 }
 
 @NonCPS
-List joblessNames(List platforms) {
-  return platforms.findAll { it.noJob }*.name
-}
-
-@NonCPS
-List withJobs(List platforms) {
-  return platforms.findAll { !it.noJob }
-}
-
-@NonCPS
 Map jobParams(Map p, Map current, String cause) {
   Map params = new LinkedHashMap(current)
-  if (p.cause != false) {
-    params.UPSTREAM_BUILD_CAUSE = cause
-  }
+  params.UPSTREAM_BUILD_CAUSE = cause
   params.putAll(p.params)
   return params
 }

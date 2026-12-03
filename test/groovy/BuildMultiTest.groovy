@@ -9,7 +9,7 @@ class BuildMultiTest extends BasePipelineTest {
         'OSX-64', 'OSX-ARM64', 'WIN-32', 'WIN-64', 'WIN-ARM64', 'WIN-UWP-64', 'wasm', 'webos-docker']
     static final List CHOICE = ['android-arm-docker', 'android-arm64-docker', 'android-x86-docker', 'FreeBSD',
         'LINUX-64-GL-docker', 'LINUX-64-GLES-docker', 'LINUX-arm-GLES', 'LINUX-aarch64-GLES-docker', 'IOS-ARM64', 'TVOS',
-        'OSX-64', 'OSX-ARM64', 'WIN-32', 'WIN-64', 'WIN-ARM64', 'WIN-UWP-32', 'WIN-UWP-64', 'WIN-UWP-ARM', 'wasm',
+        'OSX-64', 'OSX-ARM64', 'WIN-32', 'WIN-64', 'WIN-ARM64', 'WIN-UWP-32', 'WIN-UWP-64', 'WIN-UWP-ARM',
         'webos-docker']
     static final List CHOICE_DEFAULTS = ['android-arm-docker', 'android-arm64-docker', 'IOS-ARM64', 'TVOS', 'OSX-64',
         'WIN-64', 'webos-docker']
@@ -80,20 +80,19 @@ class BuildMultiTest extends BasePipelineTest {
     }
 
     @Test
-    void allPassesItsParametersAndPinsAsTheFreestyleJob() {
+    void allPinsEveryJobAndPassesItsParameters() {
         script.call()
-        List unpinned = ['FreeBSD', 'WIN-64', 'WIN-ARM64']
         ALL.each { name ->
             Map s = started[name]
-            assert s.pin == (name in unpinned ? null : SHA), name
+            assert s.pin == SHA, name
             assert s.retries == 1, name
-            assert s.params.subMap(CURRENT.keySet()) == CURRENT + (s.params.subMap(['BUILD_BINARY_ADDONS'])), name
-            if (name == 'FreeBSD') {
-                assert !s.params.containsKey('UPSTREAM_BUILD_CAUSE')
-            } else {
-                assert s.params.UPSTREAM_BUILD_CAUSE == 'TIMERTRIGGER', name
-            }
+            assert s.params.UPSTREAM_BUILD_CAUSE == 'TIMERTRIGGER', name
+            assert s.params.subMap(['Configuration', 'Revision', 'GITHUB_REPO', 'RUN_TESTS']) ==
+                CURRENT.subMap(['Configuration', 'Revision', 'GITHUB_REPO', 'RUN_TESTS']), name
         }
+        assert started['FreeBSD'].params.subMap(['UPLOAD_RESULT', 'BUILD_BINARY_ADDONS']) ==
+            [UPLOAD_RESULT: 'false', BUILD_BINARY_ADDONS: 'true']
+        assert started['OSX-64'].params.subMap(CURRENT.keySet()) == CURRENT
         assert started['LINUX-64-GL-docker'].params.subMap(['RENDERSYSTEM', 'PLATFORM', 'FILTER_TESTS', 'BUILD_BINARY_ADDONS']) ==
             [RENDERSYSTEM: 'gl', PLATFORM: 'Linux_x86_64', FILTER_TESTS: '-TestNetwork.PingHost', BUILD_BINARY_ADDONS: 'false']
         assert started['LINUX-aarch64-GLES-docker'].params.subMap(['RENDERSYSTEM', 'PLATFORM', 'BUILD_BINARY_ADDONS']) ==
@@ -164,28 +163,25 @@ class BuildMultiTest extends BasePipelineTest {
     }
 
     @Test
-    void choiceStartsNothingForWasm() {
-        CHOICE.each { params[it] = false }
-        params['wasm'] = true
+    void choiceDoesNotOfferWasm() {
         script.call(choice: true)
-        assert started.isEmpty()
+        assert !definitions*.name.contains('wasm')
     }
 
     @Test
-    void choicePassesItsParametersAndPinsAsTheFreestyleJob() {
+    void choicePinsEveryJobAndPassesItsParameters() {
         CHOICE.each { params[it] = true }
         script.call(choice: true)
-        List pinned = ['FreeBSD', 'LINUX-64-GL-docker', 'LINUX-64-GLES-docker', 'IOS-ARM64', 'OSX-64', 'OSX-ARM64',
-            'WIN-32', 'WIN-UWP-32', 'WIN-UWP-64', 'WIN-UWP-ARM']
-        (CHOICE - 'wasm').each { name ->
+        assert started.keySet() as List == CHOICE
+        CHOICE.each { name ->
             Map s = started[name]
-            assert s.pin == (name in pinned ? SHA : null), name
-            assert s.retries == (name == 'LINUX-arm-GLES' ? 0 : 1), name
-            assert s.params.containsKey('UPSTREAM_BUILD_CAUSE') == (name != 'android-arm64-docker'), name
+            assert s.pin == SHA, name
+            assert s.retries == 1, name
+            assert s.params.UPSTREAM_BUILD_CAUSE == 'TIMERTRIGGER', name
         }
         assert started['FreeBSD'].params.subMap(['UPLOAD_RESULT', 'BUILD_BINARY_ADDONS']) ==
             [UPLOAD_RESULT: 'false', BUILD_BINARY_ADDONS: 'false']
-        assert started['LINUX-arm-GLES'].params.BUILD_BINARY_ADDONS == 'false'
+        assert started['LINUX-arm-GLES'].params.BUILD_BINARY_ADDONS == 'true'
         assert started['OSX-64'].params.subMap(CURRENT.keySet()) == CURRENT
     }
 
@@ -260,12 +256,12 @@ class BuildMultiTest extends BasePipelineTest {
     }
 
     @Test
-    void namesChoicesIosColumnByItsAlias() {
+    void namesTheAddonColumnsAfterThePlatforms() {
         List columns
         script.metaClass.addonBadges = { Map runs -> columns = runs.keySet() as List; [:] }
         CHOICE.each { params[it] = false }
         params['IOS-ARM64'] = true
         script.call(choice: true)
-        assert columns == ['iOS-ARM64']
+        assert columns == ['IOS-ARM64']
     }
 }

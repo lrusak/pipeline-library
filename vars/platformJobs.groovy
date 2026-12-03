@@ -29,20 +29,18 @@ import org.jenkinsci.plugins.workflow.steps.FlowInterruptedException
  * isn't built by that job.
  *  - params: added to the row's;
  *  - retries: how often a known failure is retried, 1 by default;
- *  - pin: false to start the job without the pinned commit (All and Choice);
- *  - cause: false to leave out UPSTREAM_BUILD_CAUSE (All and Choice);
- *  - alias: the name in Choice's add-on table;
- *  - noJob: offered in Choice, but there is no job to start;
  *  - bare: only the ghprb parameters and no pinned commit (PR);
  *  - noRevision: the PR as ghprbPullId instead of Revision (PR);
  *  - onlyOn, notOn: the target branches it is built for (PR).
  */
 @Field final List PLATFORMS = [
-  [name: 'android-arm-docker', job: 'android-arm-docker', pr: [:], all: [:], choice: [pin: false]],
-  [name: 'android-arm64-docker', job: 'android-arm64-docker', pr: [:], all: [:], choice: [pin: false, cause: false]],
-  [name: 'android-x86-docker', job: 'android-x86-docker', pr: [bare: true], all: [:], choice: [pin: false]],
-  [name: 'FreeBSD', job: 'FreeBSD', all: [pin: false, cause: false],
-   choice: [params: [UPLOAD_RESULT: 'false', BUILD_BINARY_ADDONS: 'false']]],
+  [name: 'android-arm-docker', job: 'android-arm-docker', pr: [:], all: [:], choice: [:]],
+  [name: 'android-arm64-docker', job: 'android-arm64-docker', pr: [:], all: [:], choice: [:]],
+  [name: 'android-x86-docker', job: 'android-x86-docker', pr: [bare: true], all: [:], choice: [:]],
+  // FreeBSD builds aren't uploaded, like the Linux ones. Its add-ons are left off in Choice until it
+  // is known whether they build.
+  [name: 'FreeBSD', job: 'FreeBSD', params: [UPLOAD_RESULT: 'false'], all: [:],
+   choice: [params: [BUILD_BINARY_ADDONS: 'false']]],
   [name: 'LINUX-64-GL-docker', job: 'linux-docker',
    params: [RENDERSYSTEM: 'gl', PLATFORM: 'Linux_x86_64', FILTER_TESTS: '-TestNetwork.PingHost', BUILD_BINARY_ADDONS: 'false'],
    pr: [params: [RUN_TESTS: 'true']], all: [:], choice: [:]],
@@ -51,23 +49,24 @@ import org.jenkinsci.plugins.workflow.steps.FlowInterruptedException
    pr: [params: [RUN_TESTS: 'true']], all: [:], choice: [:]],
   [name: 'LINUX-arm-GLES', job: 'LINUX',
    params: [RENDER_SYSTEM: 'gles', BUILD_HOST: 'arm-linux-gnueabihf', CORE_PLATFORM_NAME: 'wayland gbm'],
-   pr: [:], all: [:], choice: [pin: false, retries: 0, params: [BUILD_BINARY_ADDONS: 'false']]],
+   pr: [:], all: [:], choice: [:]],
   [name: 'LINUX-aarch64-GLES-docker', job: 'linux-docker',
    params: [RENDERSYSTEM: 'gles', PLATFORM: 'Linux_arm64', BUILD_BINARY_ADDONS: 'false'],
-   pr: [:], all: [:], choice: [pin: false]],
-  [name: 'IOS-ARM64', job: 'IOS-ARM64', pr: [retries: 2], all: [:], choice: [alias: 'iOS-ARM64']],
-  [name: 'TVOS', job: 'TVOS', pr: [retries: 2], all: [:], choice: [pin: false]],
+   pr: [:], all: [:], choice: [:]],
+  [name: 'IOS-ARM64', job: 'IOS-ARM64', pr: [retries: 2], all: [:], choice: [:]],
+  [name: 'TVOS', job: 'TVOS', pr: [retries: 2], all: [:], choice: [:]],
   [name: 'OSX-64', job: 'OSX-64', pr: [retries: 2], all: [:], choice: [:]],
   [name: 'OSX-ARM64', job: 'OSX-ARM64', pr: [retries: 2], all: [:], choice: [:]],
   [name: 'WIN-32', job: 'WIN-32', pr: [notOn: 'master'], all: [:], choice: [:]],
-  [name: 'WIN-64', job: 'WIN-64', pr: [:], all: [pin: false], choice: [pin: false]],
-  [name: 'WIN-ARM64', job: 'WIN-ARM64', pr: [onlyOn: 'master'], all: [pin: false], choice: [pin: false]],
+  [name: 'WIN-64', job: 'WIN-64', pr: [:], all: [:], choice: [:]],
+  [name: 'WIN-ARM64', job: 'WIN-ARM64', pr: [onlyOn: 'master'], all: [:], choice: [:]],
   [name: 'WIN-UWP-32', job: 'WIN-UWP-32', choice: [:]],
   [name: 'WIN-UWP-64', job: 'WIN-UWP-64', pr: [:], all: [:], choice: [:]],
   [name: 'WIN-UWP-ARM', job: 'WIN-UWP-ARM', choice: [:]],
-  [name: 'wasm', job: 'wasm', all: [:], choice: [noJob: true]],
+  // Not offered in Choice until the wasm build fully works
+  [name: 'wasm', job: 'wasm', all: [:]],
   [name: 'webos-docker', job: 'webos-docker', pr: [noRevision: true, params: [qualityGateThreshold: '2']], all: [:],
-   choice: [pin: false]],
+   choice: [:]],
 ]
 
 /** The rows a BuildMulti job builds, each with its own settings for that job merged in. */
