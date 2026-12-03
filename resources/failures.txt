@@ -1,0 +1,14 @@
+java\.nio\.channels\.ClosedChannelException
+java\.lang\.NullPointerException: Cannot get property 'channel' on null object
+fatal error C1090: PDB API call failed, error code '23'
+Gradle build daemon disappeared unexpectedly
+\[  FAILED  \] TestEvent\.GroupTimedWait
+\[  FAILED  \] TestJobManager\.CancelJob
+\[  FAILED  \] TestStopWatch\.Reset
+ Segmentation fault      \(core dumped\) build/kodi-test
+ Segmentation fault: \d+  build/kodi-test 
+hdiutil: detach: drive not detached
+hdiutil: convert failed - Resource temporarily unavailable
+clang: error: unable to execute command: Segmentation fault:
+Agent went offline during the build
+ERROR: Connection was broken

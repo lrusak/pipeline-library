@@ -19,6 +19,7 @@ class BuildMultiPRTest extends BasePipelineTest {
     // Results each job returns, one per attempt; SUCCESS once a job's list is used up
     Map<String, List<String>> results = [:]
     boolean knownFailure = false
+    List rulesSeen
     List scheduled = []
     List statuses = []
     List slack = []
@@ -42,6 +43,7 @@ class BuildMultiPRTest extends BasePipelineTest {
         helper.registerAllowedMethod('sh', [Map]) { Map m -> m.returnStdout ? MERGE_SHA + '\n' : 0 }
         helper.registerAllowedMethod('waitUntil', [Map, Closure]) { Map m, Closure c -> while (!c()) {} }
         helper.registerAllowedMethod('slackSend', [Map]) { Map m -> slack << m }
+        helper.registerAllowedMethod('libraryResource', [String]) { String path -> new File("resources/${path}").text }
 
         script = loadScript('vars/buildMultiPR.groovy')
         pr = [head: 'headsha', author: 'Lukas Rusak', authorEmail: 'lukas@example.com', title: 'Fix the thing',
@@ -68,7 +70,7 @@ class BuildMultiPRTest extends BasePipelineTest {
             List queue = results[job] ?: []
             [building: false, result: queue ? queue.remove(0) : 'SUCCESS', name: job]
         }
-        script.metaClass.isKnownFailure = { String runId -> knownFailure }
+        script.metaClass.isKnownFailure = { String runId, List rules -> rulesSeen = rules; knownFailure }
         script.metaClass.stop = { Long itemId, String runId -> stopped << runId }
         script.metaClass.reviewComments = { b, int id -> reviews++; [] }
     }
@@ -302,6 +304,46 @@ class BuildMultiPRTest extends BasePipelineTest {
         script.call()
         assert scheduledJobs().count('IOS-ARM64') == 3
         assert result() == 'SUCCESS' || result() == null
+    }
+
+    @Test
+    void checksFailuresAgainstTheLibrarysRules() {
+        knownFailure = true
+        results['WIN-64'] = ['FAILURE']
+        script.call()
+        assert rulesSeen.size() == 14
+    }
+
+    @Test
+    void retryRulesMatchKnownFailures() {
+        List rules = script.retryRules(new File('resources/failures.txt').text)
+        [
+            'java.nio.channels.ClosedChannelException',
+            'foo.obj : fatal error C1090: PDB API call failed, error code \'23\'',
+            'FAILURE: Gradle build daemon disappeared unexpectedly (it may have been killed or may have crashed)',
+            '[  FAILED  ] TestJobManager.CancelJob (5003 ms)',
+            '/bin/sh: line 1: 1234 Segmentation fault      (core dumped) build/kodi-test',
+            'hdiutil: detach: drive not detached',
+            'Agent went offline during the build',
+        ].each { line ->
+            assert script.matchesAny(new BufferedReader(new StringReader("before\n${line}\nafter")), rules), line
+        }
+    }
+
+    @Test
+    void retryRulesIgnoreOrdinaryFailures() {
+        List rules = script.retryRules(new File('resources/failures.txt').text)
+        String log = '''xbmc/Application.cpp:42:5: error: use of undeclared identifier 'foo'
+[  FAILED  ] TestFileItem.GetPath (1 ms)
+make: *** [Makefile:123: all] Error 2
+ERROR: script returned exit code 2'''
+        assert !script.matchesAny(new BufferedReader(new StringReader(log)), rules)
+    }
+
+    @Test
+    void retryRulesSkipBlankLines() {
+        assert script.retryRules('a\n\nb\n') == ['a', 'b']
+        assert !script.matchesAny(new BufferedReader(new StringReader('anything')), script.retryRules('\n'))
     }
 
     @Test

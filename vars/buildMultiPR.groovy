@@ -35,7 +35,6 @@ import org.kohsuke.github.GitHub
 @Field final String GITHUB_APP_ID = 'github-app-xbmc'
 // BuildMulti-PR posts as jenkins4kodi, this job as the GitHub App
 @Field final List BOT_LOGINS = ['jenkins4kodi', 'jenkins-xbmc[bot]']
-@Field final String RETRY_RULES = '/var/jenkins_home/rules/failures.txt'
 
 // BuildMulti-PR's ghprb trigger settings
 @Field final List SKIP_LABELS = ['No-Jenkins', 'No Jenkins', 'Jenkins: Ignore', 'Stale']
@@ -136,11 +135,12 @@ String buildPR(int prId, Map pr) {
   currentBuild.displayName = "pr${prId}-${mergeSha.take(7)}-${env.BUILD_NUMBER}"
 
   Map ghprb = ghprbParams(prId, pr)
+  List rules = retryRules(libraryResource('failures.txt'))
   Map results = [:]
   Map branches = [:]
   for (Map p : platformsFor(pr.base)) {
     Map platform = p
-    branches[platform.name] = { results[platform.name] = runPlatform(platform, ghprb, mergeSha, prId) }
+    branches[platform.name] = { results[platform.name] = runPlatform(platform, ghprb, mergeSha, prId, rules) }
   }
   parallel branches
   return combined(results.values())
@@ -189,7 +189,7 @@ done
 }
 
 /** Starts a platform job, waits for it, and retries it as MultiJob does on a known failure. */
-String runPlatform(Map p, Map ghprb, String mergeSha, int prId) {
+String runPlatform(Map p, Map ghprb, String mergeSha, int prId, List rules) {
   Map params = jobParams(p, ghprb, prId)
   String pin = p.bare ? null : mergeSha
   int retries = (p.retries ?: 1) as int
@@ -216,7 +216,7 @@ String runPlatform(Map p, Map ghprb, String mergeSha, int prId) {
         return !s.building
       }
       echo "${p.name}: ${s.name} finished with ${s.result}"
-      if (s.result in ['UNSTABLE', 'FAILURE'] && isKnownFailure(runId)) {
+      if (s.result in ['UNSTABLE', 'FAILURE'] && isKnownFailure(runId, rules)) {
         if (attempt < retries) {
           attempt++
           echo "${p.name}: known failure, retrying (${attempt} of ${retries})"
@@ -468,23 +468,32 @@ Map runState(String runId) {
           name: run.fullDisplayName]
 }
 
+/** The retry rules, one regular expression per line. A blank line would match every log. */
+@NonCPS
+List<String> retryRules(String text) {
+  return text.readLines().findAll { !it.isEmpty() }
+}
+
 /** MultiJob's retry rule: a line of the log matches one of the failure rules. */
 @NonCPS
-boolean isKnownFailure(String runId) {
-  List<Pattern> rules = new File(RETRY_RULES).readLines().collect { Pattern.compile(it) }
+boolean isKnownFailure(String runId, List<String> rules) {
   Run run = Run.fromExternalizableId(runId)
   BufferedReader reader = new BufferedReader(run.logReader)
   try {
-    String line
-    while ((line = reader.readLine()) != null) {
-      for (Pattern rule : rules) {
-        if (rule.matcher(line).find()) {
-          return true
-        }
-      }
-    }
+    return matchesAny(reader, rules)
   } finally {
     reader.close()
+  }
+}
+
+@NonCPS
+boolean matchesAny(BufferedReader log, List<String> rules) {
+  List<Pattern> patterns = rules.collect { Pattern.compile(it) }
+  String line
+  while ((line = log.readLine()) != null) {
+    if (patterns.any { it.matcher(line).find() }) {
+      return true
+    }
   }
   return false
 }
