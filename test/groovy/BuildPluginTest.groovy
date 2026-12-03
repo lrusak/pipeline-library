@@ -15,13 +15,14 @@ class BuildPluginTest extends BasePipelineTest {
     List categories
     List crons
     List slack
+    List parameters
 
     @BeforeEach
     void setUp() {
         super.setUp()
         binding.getVariable('env').putAll([JOB_NAME: 'binary-addons/audiodecoder.example/Q', BUILD_NUMBER: '3',
             BUILD_URL: 'https://jenkins/addon/3/'])
-        binding.setVariable('params', [deployPlatforms: 'android-armv7,android-aarch64'])
+        binding.setVariable('params', [:])
 
         tasks = null
         categories = []
@@ -31,7 +32,8 @@ class BuildPluginTest extends BasePipelineTest {
         helper.registerAllowedMethod('durabilityHint', [String], null)
         helper.registerAllowedMethod('cron', [String]) { String spec -> crons << spec }
         helper.registerAllowedMethod('pipelineTriggers', [Object], null)
-        helper.registerAllowedMethod('parameters', [List], null)
+        helper.registerAllowedMethod('parameters', [List]) { List p -> parameters = p }
+        helper.registerAllowedMethod('booleanParam', [Map]) { Map m -> m }
         helper.registerAllowedMethod('parallel', [Map]) { Map t -> tasks = t.keySet().findAll { it != 'failFast' } as List }
         helper.registerAllowedMethod('slackSend', [Map]) { Map m -> slack << m }
 
@@ -39,7 +41,6 @@ class BuildPluginTest extends BasePipelineTest {
         THROTTLE_JOB_PROPERTY.metaClass.static.fetchDescriptor = { -> descriptor }
 
         script = loadScript('vars/buildPlugin.groovy')
-        script.metaClass.extendedChoice = { name, choices, defaultChoice, desc -> null }
     }
 
     @AfterEach
@@ -98,6 +99,26 @@ class BuildPluginTest extends BasePipelineTest {
         binding.getVariable('env').BRANCH_NAME = 'Piers'
         script.call(version: 'Piers')
         assert crons.isEmpty()
+    }
+
+    @Test
+    void offersADeployCheckboxPerDeployablePlatform() {
+        script.call(version: 'Q')
+        assert parameters*.name == ['deploy-android-armv7', 'deploy-android-aarch64', 'deploy-osx-x86_64',
+            'deploy-osx-arm64', 'deploy-windows-arm64', 'deploy-windows-i686', 'deploy-windows-x86_64']
+        assert parameters.every { it.defaultValue == true }
+    }
+
+    @Test
+    void deploysOnlyTickedPlatforms() {
+        List deployable = ['android-armv7', 'osx-arm64', 'windows-x86_64']
+        assert script.tickedPlatforms(['deploy-android-armv7': true, 'deploy-osx-arm64': false,
+            'deploy-windows-x86_64': true], deployable) == ['android-armv7', 'windows-x86_64']
+    }
+
+    @Test
+    void deploysPlatformsWithoutACheckboxYet() {
+        assert script.tickedPlatforms([:], ['android-armv7', 'osx-arm64']) == ['android-armv7', 'osx-arm64']
     }
 
     @Test
