@@ -5,6 +5,7 @@
 
 import groovy.transform.Field
 import hudson.model.Action
+import hudson.model.BooleanParameterDefinition
 import hudson.model.Cause
 import hudson.model.CauseAction
 import hudson.model.Job
@@ -15,7 +16,6 @@ import hudson.model.ParametersDefinitionProperty
 import hudson.model.Queue
 import hudson.model.Result
 import hudson.model.Run
-import hudson.model.SimpleParameterDefinition
 import hudson.model.StringParameterValue
 import hudson.plugins.git.RevisionParameterAction
 import java.util.regex.Pattern
@@ -190,8 +190,8 @@ Long schedule(String jobName, Map params, String pin, Run upstream) {
 }
 
 /**
- * The job's declared defaults, overridden by the given values. A value is created by the job's own
- * definition of it, so a boolean parameter gets a boolean; the rest are strings.
+ * The job's declared defaults, overridden by the given values. A boolean parameter gets a boolean,
+ * and everything else a string, unchecked against the job's choices, as MultiJob passes it.
  */
 @NonCPS
 List<ParameterValue> parameterValues(List<ParameterDefinition> definitions, Map params) {
@@ -204,7 +204,7 @@ List<ParameterValue> parameterValues(List<ParameterDefinition> definitions, Map 
   }
   params.each { k, v ->
     def d = definitions.find { it.name == k }
-    values[k] = d instanceof SimpleParameterDefinition ? d.createValue(v.toString()) :
+    values[k] = d instanceof BooleanParameterDefinition ? d.createValue(v.toString()) :
         new StringParameterValue(k, v.toString())
   }
   return new ArrayList(values.values())

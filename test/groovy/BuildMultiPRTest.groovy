@@ -1,6 +1,7 @@
 import com.lesfurets.jenkins.unit.BasePipelineTest
 import hudson.model.BooleanParameterDefinition
 import hudson.model.BooleanParameterValue
+import hudson.model.ChoiceParameterDefinition
 import hudson.model.Result
 import hudson.model.StringParameterDefinition
 import hudson.model.StringParameterValue
@@ -587,5 +588,13 @@ hudson.plugins.git.GitException: Command "git rev-parse abcdef1234567890^{commit
         assert values.GITHUB_REPO.value == 'xbmc'
         assert values.ghprbPullId instanceof StringParameterValue
         assert values.ghprbPullId.value == '123'
+    }
+
+    @Test
+    void passesAValueAChoiceDoesNotListAsAString() {
+        List definitions = [new ChoiceParameterDefinition('Configuration', ['Release', 'Debug'] as String[], '')]
+        Map values = jobs.parameterValues(definitions, [Configuration: 'Default']).collectEntries { [(it.name): it] }
+        assert values.Configuration instanceof StringParameterValue
+        assert values.Configuration.value == 'Default'
     }
 }
