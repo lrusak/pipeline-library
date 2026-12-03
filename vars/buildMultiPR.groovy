@@ -105,7 +105,8 @@ def call(Map config = [:]) {
 
 /** Builds the PR; the result, each platform's result, and why it stopped early, if it did. */
 Map buildPR(int prId, Map pr, List platforms) {
-  if (mergeableUnknown(currentBuild.rawBuild, prId)) {
+  // GitHub works mergeability out in the background after a push
+  for (int i = 0; i < 12 && mergeableUnknown(currentBuild.rawBuild, prId); i++) {
     sleep 10
   }
   Map pre = preCheck(currentBuild.rawBuild, prId)
@@ -443,6 +444,14 @@ boolean mergeableUnknown(Run build, int prId) {
   }
 }
 
+@NonCPS
+String mergeError(Boolean mergeable) {
+  if (mergeable == null) {
+    return 'ERROR: GitHub has not worked out whether this PR merges cleanly yet, try again later'
+  }
+  return mergeable ? null : 'ERROR: This PR has merge conflicts'
+}
+
 /** BuildMulti-PR's pre-SCM checks: closed PRs, merge conflicts, merge commits, Rebase needed. */
 @NonCPS
 Map preCheck(Run build, int prId) {
@@ -453,9 +462,10 @@ Map preCheck(Run build, int prId) {
       log.add("PR #${prId} is ${pr.isMerged() ? 'merged' : 'closed'}, nothing to build".toString())
       return [result: 'NOT_BUILT', log: log]
     }
-    boolean conflicted = !pr.isMerged() && !pr.getMergeable()
+    String mergeError = mergeError(pr.isMerged() ? true : pr.getMergeable())
+    boolean conflicted = mergeError != null
     if (conflicted) {
-      log.add('ERROR: This PR has merge conflicts')
+      log.add(mergeError)
     }
     int mergeCommits = pr.listCommits().toList().count { it.getParents().length >= 2 }
     if (mergeCommits) {

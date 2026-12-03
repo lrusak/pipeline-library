@@ -331,6 +331,34 @@ diff --git a/xbmc/Gone.cpp b/xbmc/Gone.cpp
     }
 
     @Test
+    void waitsForGitHubToWorkOutMergeability() {
+        int unknown = 3
+        int sleeps = 0
+        script.metaClass.mergeableUnknown = { b, int id -> unknown-- > 0 }
+        script.metaClass.sleep = { long s -> sleeps++ }
+        script.call()
+        assert sleeps == 3
+        assert !scheduled.isEmpty()
+    }
+
+    @Test
+    void stopsWaitingForMergeabilityAfterTwoMinutes() {
+        int sleeps = 0
+        script.metaClass.mergeableUnknown = { b, int id -> true }
+        script.metaClass.sleep = { long s -> sleeps++ }
+        script.call()
+        assert sleeps == 12
+    }
+
+    @Test
+    void tellsUnknownMergeabilityFromConflicts() {
+        assert script.mergeError(true) == null
+        assert script.mergeError(false) == 'ERROR: This PR has merge conflicts'
+        assert script.mergeError(null) ==
+            'ERROR: GitHub has not worked out whether this PR merges cleanly yet, try again later'
+    }
+
+    @Test
     void stopsOnAPRClosedAfterTheTrigger() {
         preCheckResult = [result: 'NOT_BUILT', log: ['PR #123 is closed, nothing to build']]
         script.call()
