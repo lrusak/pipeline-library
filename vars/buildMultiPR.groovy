@@ -152,6 +152,7 @@ Map buildPR(int prId, Map pr, List platforms) {
 
   String mergeSha = checkoutAndFormat(prId)
   currentBuild.displayName = "pr${prId}-${mergeSha.take(7)}-${env.BUILD_NUMBER}"
+  Map changed = changedLines(sh(returnStdout: true, script: 'git diff -U0 --no-color --no-ext-diff HEAD~ HEAD'))
 
   Map ghprb = ghprbParams(prId, pr)
   List rules = retryRules(libraryResource('failures.txt'))
@@ -159,7 +160,7 @@ Map buildPR(int prId, Map pr, List platforms) {
   Map branches = [:]
   for (Map p : platforms) {
     Map platform = p
-    branches[platform.name] = { results[platform.name] = runPlatform(platform, ghprb, mergeSha, prId, rules) }
+    branches[platform.name] = { results[platform.name] = runPlatform(platform, ghprb, mergeSha, prId, rules, changed) }
   }
   parallel branches
   return [result: combined(results.values()), results: results]
@@ -208,7 +209,7 @@ done
 }
 
 /** Starts a platform job, waits for it, and retries it as MultiJob does on a known failure. */
-String runPlatform(Map p, Map ghprb, String mergeSha, int prId, List rules) {
+String runPlatform(Map p, Map ghprb, String mergeSha, int prId, List rules, Map changed) {
   Map params = jobParams(p, ghprb, prId)
   String pin = p.bare ? null : mergeSha
   int retries = (p.retries ?: 1) as int
@@ -255,7 +256,14 @@ String runPlatform(Map p, Map ghprb, String mergeSha, int prId, List rules) {
         }
         echo "${p.name}: known failure, no retries left"
       }
-      check(p.name, 'COMPLETED', conclusionOf(s.result), "${s.name}: ${s.result}", s.url)
+      List warnings = []
+      try {
+        warnings = newWarnings(issuesOf(runId), changed)
+      } catch (Exception e) {
+        echo "${p.name}: could not read the warnings: ${e}"
+      }
+      check(p.name, 'COMPLETED', conclusionOf(s.result), warningsTitle("${s.name}: ${s.result}", warnings), s.url,
+          warningsSummary(warnings), warnings)
       return s.result
     }
   } catch (FlowInterruptedException e) {
@@ -265,16 +273,25 @@ String runPlatform(Map p, Map ghprb, String mergeSha, int prId, List rules) {
   }
 }
 
-/** Creates or updates the PR head's check of that name. A GitHub error never fails the build. */
 void check(String name, String status, String conclusion, String title, String url) {
+  check(name, status, conclusion, title, url, null, [])
+}
+
+/** Creates or updates the PR head's check of that name. A GitHub error never fails the build. */
+void check(String name, String status, String conclusion, String title, String url, String summary,
+    List warnings) {
   try {
     checkRuns[name] = publishCheck(currentBuild.rawBuild, checkRuns[name] as Long, name, headSha, status,
-        conclusion, title, url)
+        conclusion, title, url, summary, warnings)
     if (status == 'COMPLETED') {
       finishedChecks.add(name)
     }
   } catch (Exception e) {
     echo "Could not publish check ${name}: ${e}"
+    if (!warnings.isEmpty()) {
+      // A rejected annotation must not leave the check unfinished
+      check(name, status, conclusion, title, url, summary, [])
+    }
   }
 }
 
@@ -361,6 +378,74 @@ String conclusionOf(String result) {
 String summaryTitle(Map results) {
   Map counts = results.values().countBy { it ?: 'UNKNOWN' }
   return counts.collect { k, v -> "${v} ${k.toLowerCase()}" }.join(', ') ?: 'No platform built'
+}
+
+/** The lines each file gained in `git diff -U0` output, as [first, last] ranges. */
+@NonCPS
+Map changedLines(String diff) {
+  Map changed = [:]
+  String file = null
+  // Lines left in the current hunk, which are content even when they look like headers
+  int remaining = 0
+  diff.eachLine { line ->
+    if (line.startsWith('\\')) {
+      return
+    }
+    if (remaining > 0) {
+      remaining--
+      return
+    }
+    if (line.startsWith('+++ ')) {
+      file = line == '+++ /dev/null' ? null : line.substring(4).replaceFirst('^b/', '')
+      return
+    }
+    def hunk = line =~ /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/
+    if (hunk.find()) {
+      int removed = hunk.group(1) != null ? hunk.group(1) as int : 1
+      int start = hunk.group(2) as int
+      int count = hunk.group(3) != null ? hunk.group(3) as int : 1
+      remaining = removed + count
+      if (file && count > 0) {
+        changed.get(file, []).add([start, start + count - 1])
+      }
+    }
+  }
+  return changed
+}
+
+/** The issues on lines this PR added or changed, once per file, line and message. */
+@NonCPS
+List newWarnings(List issues, Map changed) {
+  Map found = [:]
+  issues.each { i ->
+    String file = (i.file ?: '').replace('\\', '/')
+    String path = changed.keySet().find { p -> file.equalsIgnoreCase(p) || file.toLowerCase().endsWith('/' + p.toLowerCase()) }
+    int line = (i.line ?: 0) as int
+    if (path && changed[path].any { r -> line >= r[0] && line <= r[1] }) {
+      found.putIfAbsent("${path}:${line}:${i.message}".toString(), [path: path, line: line, message: i.message ?: ''])
+    }
+  }
+  return found.values().sort { a, b -> a.path <=> b.path ?: a.line <=> b.line } as List
+}
+
+@NonCPS
+String warningsTitle(String title, List warnings) {
+  if (warnings.isEmpty()) {
+    return title
+  }
+  return "${title}, ${warnings.size()} new warning${warnings.size() == 1 ? '' : 's'}".toString()
+}
+
+@NonCPS
+String warningsSummary(List warnings) {
+  if (warnings.isEmpty()) {
+    return null
+  }
+  String listed = warnings.take(100).collect { w -> "- `${w.path}:${w.line}` ${w.message}" }.join('\n')
+  if (warnings.size() > 100) {
+    listed += "\n- and ${warnings.size() - 100} more"
+  }
+  return 'Warnings on lines this PR changed:\n\n' + listed
 }
 
 /** MultiJob's build result: FAILURE if any job did worse than UNSTABLE. */
@@ -474,7 +559,7 @@ Map preCheck(Run build, int prId) {
 /** Creates a check run, or updates it when it already has an id; returns its id. */
 @NonCPS
 Long publishCheck(Run build, Long id, String name, String sha, String status, String conclusion, String title,
-    String url) {
+    String url, String summary, List warnings) {
   return withRepo(build) { GHRepository repo ->
     def builder = id == null ? repo.createCheckRun(name, sha) : repo.updateCheckRun(id)
     builder.withStatus(GHCheckRun.Status.valueOf(status))
@@ -483,7 +568,13 @@ Long publishCheck(Run build, Long id, String name, String sha, String status, St
       builder.withConclusion(GHCheckRun.Conclusion.valueOf(conclusion))
       builder.withCompletedAt(new Date())
     }
-    builder.add(new GHCheckRunBuilder.Output(title, title))
+    def output = new GHCheckRunBuilder.Output(title, summary ?: title)
+    // GitHub takes at most 50 annotations per request
+    warnings.take(50).each { w ->
+      output.add(new GHCheckRunBuilder.Annotation(w.path, w.line as int, GHCheckRun.AnnotationLevel.WARNING,
+          w.message ?: 'warning'))
+    }
+    builder.add(output)
     return builder.create().id
   }
 }
@@ -536,6 +627,19 @@ Map queueState(Long itemId) {
     return [state: 'STARTED', id: run.externalizableId, url: run.absoluteUrl, name: run.fullDisplayName]
   }
   return [state: 'QUEUED']
+}
+
+/** Every issue the Warnings plugin recorded on a run. */
+@NonCPS
+List issuesOf(String runId) {
+  Run run = Run.fromExternalizableId(runId)
+  List issues = []
+  run.getAllActions().findAll { it.getClass().name == 'io.jenkins.plugins.analysis.core.model.ResultAction' }.each { a ->
+    a.result.issues.each { i ->
+      issues.add([file: i.fileName, line: i.lineStart, message: i.message, tool: a.id])
+    }
+  }
+  return issues
 }
 
 @NonCPS

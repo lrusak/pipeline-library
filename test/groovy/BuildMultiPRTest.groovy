@@ -8,6 +8,23 @@ import static org.junit.jupiter.api.Assertions.assertThrows
 
 class BuildMultiPRTest extends BasePipelineTest {
     static final String MERGE_SHA = 'abcdef1234567890'
+    static final String DIFF = '''diff --git a/xbmc/Application.cpp b/xbmc/Application.cpp
+--- a/xbmc/Application.cpp
++++ b/xbmc/Application.cpp
+@@ -10,0 +11,3 @@ void CApplication::Foo()
++  int unused = 0;
++  int other = 1;
++  Bar();
+@@ -40 +43 @@ void CApplication::Baz()
+-  old();
++  replaced();
+diff --git a/xbmc/Gone.cpp b/xbmc/Gone.cpp
+--- a/xbmc/Gone.cpp
++++ /dev/null
+@@ -1,2 +0,0 @@
+-gone
+-gone
+'''
     static final List MASTER_PLATFORMS = ['android-arm-docker', 'android-arm64-docker', 'android-x86-docker',
         'LINUX-64-GL-docker', 'LINUX-64-GLES-docker', 'LINUX-arm-GLES', 'LINUX-aarch64-GLES-docker', 'IOS-ARM64',
         'TVOS', 'OSX-64', 'OSX-ARM64', 'WIN-64', 'WIN-ARM64', 'WIN-UWP-64', 'webos-docker']
@@ -22,6 +39,10 @@ class BuildMultiPRTest extends BasePipelineTest {
     List rulesSeen
     // Jobs whose checkout can't find the pinned merge commit
     List lostPins = []
+    // Warnings-plugin issues per job
+    Map<String, List<Map>> issues = [:]
+    // Warnings published per check
+    Map<String, List> published = [:]
     List scheduled = []
     // Every check update: [name, status, conclusion, title]
     List checks = []
@@ -43,7 +64,9 @@ class BuildMultiPRTest extends BasePipelineTest {
         helper.registerAllowedMethod('throttle', [List, Closure]) { List c, Closure body -> body() }
         helper.registerAllowedMethod('ws', [String, Closure]) { String d, Closure body -> body() }
         helper.registerAllowedMethod('sleep', [Integer], null)
-        helper.registerAllowedMethod('sh', [Map]) { Map m -> m.returnStdout ? MERGE_SHA + '\n' : 0 }
+        helper.registerAllowedMethod('sh', [Map]) { Map m ->
+            !m.returnStdout ? 0 : m.script.startsWith('git diff') ? DIFF : MERGE_SHA + '\n'
+        }
         helper.registerAllowedMethod('waitUntil', [Map, Closure]) { Map m, Closure c -> while (!c()) {} }
         helper.registerAllowedMethod('slackSend', [Map]) { Map m -> slack << m }
         helper.registerAllowedMethod('libraryResource', [String]) { String path -> new File("resources/${path}").text }
@@ -59,11 +82,13 @@ class BuildMultiPRTest extends BasePipelineTest {
         script.metaClass.mergeableUnknown = { b, int id -> false }
         script.metaClass.preCheck = { b, int id -> preCheckResult }
         script.metaClass.publishCheck = { b, Long id, String name, String sha, String status, String conclusion,
-            String title, String url ->
+            String title, String url, String summary, List warnings ->
             assert sha == 'headsha'
             checks << [name, status, conclusion, title]
+            published[name] = warnings
             return id ?: checks.size() as Long
         }
+        script.metaClass.issuesOf = { String runId -> issues[runId.split('#')[0]] ?: [] }
         script.metaClass.schedule = { String job, Map params, String pin, upstream ->
             long id = scheduled.size() + 1
             scheduled << [job: job, params: params, pin: pin]
@@ -384,7 +409,7 @@ ERROR: script returned exit code 2'''
     @Test
     void keepsBuildingWhenGitHubRefusesACheck() {
         script.metaClass.publishCheck = { b, Long id, String name, String sha, String status, String conclusion,
-            String title, String url -> throw new IOException('rate limited') }
+            String title, String url, String summary, List warnings -> throw new IOException('rate limited') }
         script.call()
         assert scheduledJobs().size() == MASTER_PLATFORMS.size()
         assert slack[0].color == 'good'
@@ -458,5 +483,81 @@ hudson.plugins.git.GitException: Command "git rev-parse abcdef1234567890^{commit
         assert lastChecks().values().every { it[0] == 'COMPLETED' }
         assert lastChecks()['WIN-64'] == ['COMPLETED', 'CANCELLED', 'Cancelled']
         assert reviews == 0
+    }
+
+    // New warnings
+
+    @Test
+    void readsTheLinesAPRChanged() {
+        assert script.changedLines(DIFF) == ['xbmc/Application.cpp': [[11, 13], [43, 43]]]
+    }
+
+    @Test
+    void readsContentThatLooksLikeAHeaderAsContent() {
+        String diff = '''diff --git a/xbmc/A.cpp b/xbmc/A.cpp
+--- a/xbmc/A.cpp
++++ b/xbmc/A.cpp
+@@ -5 +5,2 @@
+--- removed;
++++ counter;
++-- other;
+@@ -20,0 +22 @@
++  last();
+\\ No newline at end of file
+'''
+        assert script.changedLines(diff) == ['xbmc/A.cpp': [[5, 6], [22, 22]]]
+    }
+
+    @Test
+    void keepsOnlyWarningsOnChangedLines() {
+        List found = script.newWarnings([
+            [file: '/home/jenkins/ws/xbmc/Application.cpp', line: 12, message: 'unused variable'],
+            [file: 'C:\\ws\\xbmc\\Application.cpp', line: 43, message: 'conversion'],
+            [file: '/ws/xbmc/Application.cpp', line: 12, message: 'unused variable'],
+            [file: '/ws/xbmc/Application.cpp', line: 20, message: 'not ours'],
+            [file: '/ws/xbmc/Other.cpp', line: 12, message: 'not ours either'],
+        ], script.changedLines(DIFF))
+        assert found == [[path: 'xbmc/Application.cpp', line: 12, message: 'unused variable'],
+                         [path: 'xbmc/Application.cpp', line: 43, message: 'conversion']]
+    }
+
+    @Test
+    void namesNewWarningsInThePlatformsCheck() {
+        issues['WIN-64'] = [[file: 'C:\\ws\\xbmc\\Application.cpp', line: 11, message: 'C4189']]
+        script.call()
+        assert lastChecks()['WIN-64'] == ['COMPLETED', 'SUCCESS', 'WIN-64: SUCCESS, 1 new warning']
+        assert published['WIN-64'] == [[path: 'xbmc/Application.cpp', line: 11, message: 'C4189']]
+        assert published['OSX-64'] == []
+    }
+
+    @Test
+    void summarisesAtMostAHundredWarnings() {
+        List warnings = (1..101).collect { [path: 'a.cpp', line: it, message: 'w'] }
+        String summary = script.warningsSummary(warnings)
+        assert summary.startsWith('Warnings on lines this PR changed:\n\n- `a.cpp:1` w\n')
+        assert summary.endsWith('\n- and 1 more')
+        assert script.warningsSummary([]) == null
+    }
+
+    @Test
+    void finishesTheCheckWhenGitHubRejectsTheAnnotations() {
+        issues['WIN-64'] = [[file: 'xbmc/Application.cpp', line: 11, message: 'C4189']]
+        script.metaClass.publishCheck = { b, Long id, String name, String sha, String status, String conclusion,
+            String title, String url, String summary, List warnings ->
+            if (warnings) {
+                throw new IOException('422 annotation path invalid')
+            }
+            checks << [name, status, conclusion, title]
+            return id ?: checks.size() as Long
+        }
+        script.call()
+        assert lastChecks()['WIN-64'] == ['COMPLETED', 'SUCCESS', 'WIN-64: SUCCESS, 1 new warning']
+    }
+
+    @Test
+    void finishesTheCheckWhenTheWarningsCantBeRead() {
+        script.metaClass.issuesOf = { String runId -> throw new IllegalStateException('no warnings plugin') }
+        script.call()
+        assert lastChecks()['WIN-64'] == ['COMPLETED', 'SUCCESS', 'WIN-64: SUCCESS']
     }
 }
