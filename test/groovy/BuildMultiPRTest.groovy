@@ -20,6 +20,8 @@ class BuildMultiPRTest extends BasePipelineTest {
     Map<String, List<String>> results = [:]
     boolean knownFailure = false
     List rulesSeen
+    // Jobs whose checkout can't find the pinned merge commit
+    List lostPins = []
     List scheduled = []
     List statuses = []
     List slack = []
@@ -72,6 +74,8 @@ class BuildMultiPRTest extends BasePipelineTest {
         }
         script.metaClass.isKnownFailure = { String runId, List rules -> rulesSeen = rules; knownFailure }
         script.metaClass.stop = { Long itemId, String runId -> stopped << runId }
+        script.metaClass.lostPin = { String runId, String pin -> lostPins.contains(runId.split('#')[0]) }
+        script.metaClass.mergeCommit = { b, int id -> 'fedcba9876543210' }
         script.metaClass.reviewComments = { b, int id -> reviews++; [] }
     }
 
@@ -344,6 +348,41 @@ ERROR: script returned exit code 2'''
     void retryRulesSkipBlankLines() {
         assert script.retryRules('a\n\nb\n') == ['a', 'b']
         assert !script.matchesAny(new BufferedReader(new StringReader('anything')), script.retryRules('\n'))
+    }
+
+    @Test
+    void retriesOnTheNewMergeCommitWhenThePinIsGone() {
+        lostPins << 'WIN-64'
+        results['WIN-64'] = ['FAILURE', 'SUCCESS']
+        script.call()
+        assert scheduled.findAll { it.job == 'WIN-64' }*.pin == [MERGE_SHA, 'fedcba9876543210']
+        assert result() == 'SUCCESS'
+    }
+
+    @Test
+    void retriesALostPinOnlyWithinTheRetries() {
+        lostPins << 'WIN-64'
+        results['WIN-64'] = ['FAILURE', 'FAILURE', 'SUCCESS']
+        script.call()
+        assert scheduledJobs().count('WIN-64') == 2
+        assert result() == 'FAILURE'
+    }
+
+    @Test
+    void doesNotRetryALostPinOnAnUnpinnedJob() {
+        lostPins << 'android-x86-docker'
+        results['android-x86-docker'] = ['FAILURE', 'SUCCESS']
+        script.call()
+        assert scheduledJobs().count('android-x86-docker') == 1
+    }
+
+    @Test
+    void recognisesTheCheckoutFailure() {
+        String log = '''Checking out Revision abcdef1234567890 (detached)
+ERROR: Could not checkout abcdef1234567890
+hudson.plugins.git.GitException: Command "git rev-parse abcdef1234567890^{commit}" returned status code 128:'''
+        assert script.matchesAny(new BufferedReader(new StringReader(log)), [script.checkoutFailure(MERGE_SHA)])
+        assert !script.matchesAny(new BufferedReader(new StringReader(log)), [script.checkoutFailure('0123456789abcdef')])
     }
 
     @Test

@@ -216,6 +216,14 @@ String runPlatform(Map p, Map ghprb, String mergeSha, int prId, List rules) {
         return !s.building
       }
       echo "${p.name}: ${s.name} finished with ${s.result}"
+      // GitHub replaces the merge commit whenever the target branch moves, so a job that queued
+      // long enough can't fetch the one it was pinned to
+      if (s.result == 'FAILURE' && pin && attempt < retries && lostPin(runId, pin)) {
+        attempt++
+        pin = mergeCommit(currentBuild.rawBuild, prId) ?: pin
+        echo "${p.name}: merge commit replaced, retrying on ${pin.take(7)} (${attempt} of ${retries})"
+        continue
+      }
       if (s.result in ['UNSTABLE', 'FAILURE'] && isKnownFailure(runId, rules)) {
         if (attempt < retries) {
           attempt++
@@ -484,6 +492,30 @@ boolean isKnownFailure(String runId, List<String> rules) {
   } finally {
     reader.close()
   }
+}
+
+/** The run's checkout failed because its pinned commit could not be fetched. */
+@NonCPS
+boolean lostPin(String runId, String pin) {
+  Run run = Run.fromExternalizableId(runId)
+  BufferedReader reader = new BufferedReader(run.logReader)
+  try {
+    return matchesAny(reader, [checkoutFailure(pin)])
+  } finally {
+    reader.close()
+  }
+}
+
+/** The git plugin's error when the pinned commit is missing. */
+@NonCPS
+String checkoutFailure(String pin) {
+  return Pattern.quote("rev-parse ${pin}^{commit}\" returned status code 128")
+}
+
+/** The PR's current test merge commit. */
+@NonCPS
+String mergeCommit(Run build, int prId) {
+  return withRepo(build) { GHRepository repo -> repo.getPullRequest(prId).getMergeCommitSha() }
 }
 
 @NonCPS
