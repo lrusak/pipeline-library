@@ -93,13 +93,13 @@ class BuildMultiTest extends BasePipelineTest {
         assert started['FreeBSD'].params.subMap(['UPLOAD_RESULT', 'BUILD_BINARY_ADDONS']) ==
             [UPLOAD_RESULT: 'false', BUILD_BINARY_ADDONS: 'true']
         assert started['OSX-64'].params.subMap(CURRENT.keySet()) == CURRENT
-        assert started['LINUX-64-GL-docker'].params.subMap(['RENDERSYSTEM', 'PLATFORM', 'FILTER_TESTS', 'BUILD_BINARY_ADDONS']) ==
-            [RENDERSYSTEM: 'gl', PLATFORM: 'Linux_x86_64', FILTER_TESTS: '-TestNetwork.PingHost', BUILD_BINARY_ADDONS: 'false']
-        assert started['LINUX-aarch64-GLES-docker'].params.subMap(['RENDERSYSTEM', 'PLATFORM', 'BUILD_BINARY_ADDONS']) ==
-            [RENDERSYSTEM: 'gles', PLATFORM: 'Linux_arm64', BUILD_BINARY_ADDONS: 'false']
-        assert started['LINUX-arm-GLES'].params.subMap(['RENDER_SYSTEM', 'BUILD_HOST', 'CORE_PLATFORM_NAME', 'BUILD_BINARY_ADDONS']) ==
-            [RENDER_SYSTEM: 'gles', BUILD_HOST: 'arm-linux-gnueabihf', CORE_PLATFORM_NAME: 'wayland gbm',
-             BUILD_BINARY_ADDONS: 'true']
+        assert started['LINUX-64-GL-docker'].job == 'linux-x86_64-gl'
+        assert started['LINUX-64-GL-docker'].params.BUILD_BINARY_ADDONS == 'false'
+        assert started['LINUX-aarch64-GLES-docker'].job == 'linux-arm64-gles'
+        assert started['LINUX-aarch64-GLES-docker'].params.BUILD_BINARY_ADDONS == 'false'
+        assert started['LINUX-arm-GLES'].job == 'linux-arm-gles'
+        assert started['LINUX-arm-GLES'].params.keySet() == (CURRENT.keySet() + 'UPSTREAM_BUILD_CAUSE') as Set
+        assert started['LINUX-arm-GLES'].params.BUILD_BINARY_ADDONS == 'true'
         assert started['webos-docker'].params.keySet() == (CURRENT.keySet() + 'UPSTREAM_BUILD_CAUSE') as Set
     }
 
