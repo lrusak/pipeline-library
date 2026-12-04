@@ -188,8 +188,11 @@ def call(Map config) {
                     passwordVariable: 'KEYCHAIN_CODESIGN_PASSWORD'),
                 file(credentialsId: 'macos-notarytool-key', variable: 'NOTARYTOOL_PRIVATE_KEY'),
               ]) {
-                for (String step : STEPS) {
-                  sh step.replace('@DIR@', dir).replace('@ARCH@', p.arch)
+                // The package step keeps a dmg that failed to package only if it isn't uploaded
+                withEnv(["UPLOAD_RESULT=${upload}"]) {
+                  for (String step : STEPS) {
+                    sh step.replace('@DIR@', dir).replace('@ARCH@', p.arch)
+                  }
                 }
               }
             } else {

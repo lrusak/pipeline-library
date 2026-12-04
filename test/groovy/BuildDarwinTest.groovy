@@ -12,6 +12,7 @@ class BuildDarwinTest extends BasePipelineTest {
     List throttles = []
     List categories = []
     List credentials = []
+    List environments = []
     List archived = []
     List junit = []
     List issues = []
@@ -47,6 +48,7 @@ class BuildDarwinTest extends BasePipelineTest {
         helper.registerAllowedMethod('certificate', [Map]) { Map m -> m.credentialsId }
         helper.registerAllowedMethod('usernamePassword', [Map]) { Map m -> m.credentialsId }
         helper.registerAllowedMethod('file', [Map]) { Map m -> m.credentialsId }
+        helper.registerAllowedMethod('withEnv', [List, Closure]) { List e, Closure body -> environments << e; body() }
         helper.registerAllowedMethod('withCredentials', [List, Closure]) { List c, Closure body -> credentials = c; body() }
         helper.registerAllowedMethod('sh', [String]) { String s ->
             scripts << s
@@ -253,5 +255,11 @@ mv upload/*x86_64.dmg "/var/www/downloads/nightlies/osx/x86_64/master/"'''
         } catch (Exception e) {
         }
         assert archived == [[artifacts: 'tools/darwin/packaging/*osx/*x86_64.dmg', allowEmptyArchive: true]]
+    }
+
+    @Test
+    void tellsThePackageStepWhetherItUploadsBeforeParametersAreDeclared() {
+        script.call(platform: 'osx64')
+        assert environments == [['UPLOAD_RESULT=true']]
     }
 }
