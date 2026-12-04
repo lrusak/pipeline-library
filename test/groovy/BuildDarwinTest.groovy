@@ -145,6 +145,7 @@ class BuildDarwinTest extends BasePipelineTest {
         script.call(platform: 'osx64')
         assert !checkouts[0].userRemoteConfigs[0].refspec.contains('refs/pull')
         assert workspaces == ['workspace/OSX-64-pipeline_Piers']
+        assert checkouts[0].extensions[0].reference == '/ws/../kodi'
         assert script.workspaceSuffix('lrusak', 'Piers', null, null) == ''
     }
 
