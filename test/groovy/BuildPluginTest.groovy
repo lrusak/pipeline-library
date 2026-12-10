@@ -106,7 +106,7 @@ class BuildPluginTest extends BasePipelineTest {
         script.call(version: 'Q', platforms: ['android-armv7', 'osx-x86_64'])
 
         assert nodes == ['docker-android || docker-linux', 'osx-x86_64']
-        assert images == ['kodi/jenkins/android-build:latest']
+        assert images == ['kodi/jenkins/android-build:2026-12-10']
         assert env.size() == 1 && 'BUILDTHREADS=6' in env[0] && 'NDK_VERSION=Default' in env[0]
     }
 

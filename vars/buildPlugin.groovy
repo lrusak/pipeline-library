@@ -262,7 +262,7 @@ def runInBuildEnv(String platform, Closure body)
 	}
 
 	def tarballs = '/home/jenkins/jenkins-root/workspace/xbmc-tarballs'
-	docker.image('kodi/jenkins/android-build:latest').inside("--init --userns=keep-id -v ${tarballs}:${tarballs}:rw")
+	docker.image('kodi/jenkins/android-build:2026-12-10').inside("--init --userns=keep-id -v ${tarballs}:${tarballs}:rw")
 	{
 		withEnv(['SDK_PATH=/home/jenkins/android-tools/android-sdk-linux', "TARBALLS=${tarballs}", 'NDK_VERSION=Default', 'BUILDTHREADS=6'])
 		{
