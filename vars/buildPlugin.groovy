@@ -124,11 +124,11 @@ def call(Map addonParams = [:])
 									if (isUnix())
 									{
 										folder = PLATFORMS_VALID[platform]
-										sh "WORKSPACE=`pwd` sh -xe ./tools/buildsteps/${folder}/prepare-depends"
+										sh "WORKSPACE=`pwd` bash -xe ./tools/buildsteps/${folder}/prepare-depends"
 										folder = PLATFORMS_VALID[platform]
-										sh "WORKSPACE=`pwd` sh -xe ./tools/buildsteps/${folder}/configure-depends"
+										sh "WORKSPACE=`pwd` bash -xe ./tools/buildsteps/${folder}/configure-depends"
 										folder = PLATFORMS_VALID[platform]
-										sh "WORKSPACE=`pwd` sh -xe ./tools/buildsteps/${folder}/make-native-depends"
+										sh "WORKSPACE=`pwd` bash -xe ./tools/buildsteps/${folder}/make-native-depends"
 										sh "git clean -xffd -- tools/depends/target/binary-addons"
 									}
 									else
