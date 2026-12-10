@@ -13,7 +13,7 @@ import groovy.transform.Field
     'arm': 'arm-linux-gnueabihf',
     'arm64': 'aarch64-linux-gnu',
 ]
-@Field final List RENDER_SYSTEMS = ['gles', 'gl']
+@Field final List RENDER_SYSTEMS = ['gles', 'gl', 'vulkan']
 @Field final List TARGET_PLATFORMS = ['x11', 'wayland', 'gbm']
 
 def call(Map config) {
