@@ -88,8 +88,12 @@ def call(Map buildParams = [:]) {
     // Build Job vars
     env.BUILDTHREADS = buildParams.containsKey('buildthreads') && buildParams.buildthreads <= 64 ? buildParams.buildthreads : 64
     // One workspace per release branch, as the freestyle jobs have, so a build for one
-    // branch does not replace the depends build of another.
-    def targetBranch = env.ghprbTargetBranch ?: params.Revision
+    // branch does not replace the depends build of another. Other branches take their base's.
+    def targetBranch = env.ghprbTargetBranch
+    if (!targetBranch) {
+        def base = releaseBranch(params.GITHUB_REPO ?: 'xbmc', params.Revision ?: 'master')
+        targetBranch = base == null ? params.Revision : (base ?: 'master')
+    }
     def branchSuffix = ['Nexus', 'Omega', 'Piers'].contains(targetBranch) ? '_' + targetBranch : ''
     // Wasm needs a workspace of its own: without a suffix the container gets '<job>@2', and emscripten
     // reads the '@' in its preload paths as a separator.

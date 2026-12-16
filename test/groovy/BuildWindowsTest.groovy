@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test
 
 class BuildWindowsTest extends DeclarativePipelineTest {
     def script
+    // What releaseBranch finds for a revision: null when it can't tell
+    String base
     Map params = [:]
     List scripts = []
     List checkouts = []
@@ -31,6 +33,7 @@ class BuildWindowsTest extends DeclarativePipelineTest {
     @BeforeEach
     void setUp() {
         super.setUp()
+        helper.registerAllowedMethod('releaseBranch', [String, String]) { String repo, String revision -> base }
         binding.getVariable('env').putAll([JOB_BASE_NAME: 'WIN-64-pipeline', BUILD_NUMBER: '7', WORKSPACE: 'C:/ws',
             BUILD_TAG: 'jenkins-WIN-64-pipeline-7'])
         binding.getVariable('currentBuild').currentResult = 'SUCCESS'
@@ -274,6 +277,18 @@ mv upload/*Setup-*-x86.exe "/var/www/downloads/nightlies/windows/win32/master/"'
         assert definitions.find { it.name == 'BUILD_BINARY_ADDONS' }.defaultValue == false
         assert discarder == [numToKeepStr: '10', artifactNumToKeepStr: '15']
         assert workspaces == ['workspace/WIN-64-pipeline_Omega']
+    }
+
+    @Test
+    void buildsABranchInTheWorkspaceOfItsBase() {
+        params.putAll([GITHUB_REPO: 'lrusak', Revision: 'shield.p'])
+        base = 'Piers'
+        script.call(platform: 'x64')
+        assert workspaces == ['workspace/WIN-64-pipeline_Piers']
+        workspaces.clear()
+        base = ''
+        script.call(platform: 'x64')
+        assert workspaces == ['']
     }
 
     @Test

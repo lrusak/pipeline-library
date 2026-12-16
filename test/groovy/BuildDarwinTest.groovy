@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test
 
 class BuildDarwinTest extends DeclarativePipelineTest {
     def script
+    // What releaseBranch finds for a revision: null when it can't tell
+    String base
     Map params = [:]
     List scripts = []
     List checkouts = []
@@ -30,6 +32,7 @@ class BuildDarwinTest extends DeclarativePipelineTest {
     @BeforeEach
     void setUp() {
         super.setUp()
+        helper.registerAllowedMethod('releaseBranch', [String, String]) { String repo, String revision -> base }
         binding.getVariable('env').putAll([JOB_BASE_NAME: 'OSX-64-pipeline', BUILD_NUMBER: '7', WORKSPACE: '/ws'])
         helper.registerAllowedMethod('excludeCategory', [String]) { String c -> "exclude:${c}".toString() }
         binding.setVariable('params', params)
@@ -197,6 +200,18 @@ class BuildDarwinTest extends DeclarativePipelineTest {
         assert workspaces == ['workspace/OSX-64-pipeline_Piers']
         assert checkouts[0].extensions[0].reference == '/ws/../kodi'
         assert script.workspaceSuffix('lrusak', 'Piers', null, null) == ''
+    }
+
+    @Test
+    void buildsABranchInTheWorkspaceOfItsBase() {
+        params.putAll([GITHUB_REPO: 'lrusak', Revision: 'shield.p'])
+        base = 'Piers'
+        script.call(platform: 'osx64')
+        assert workspaces == ['workspace/OSX-64-pipeline_Piers']
+        workspaces.clear()
+        base = ''
+        script.call(platform: 'osx64')
+        assert workspaces == ['']
     }
 
     @Test

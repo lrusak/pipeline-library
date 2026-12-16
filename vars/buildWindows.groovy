@@ -78,7 +78,8 @@ def call(Map config) {
   // A job that hasn't declared its parameters yet gets them as strings
   boolean upload = params.UPLOAD_RESULT == null ? p.upload : params.UPLOAD_RESULT.toString() == 'true'
   String pullId = env.ghprbPullId && env.ghprbPullId != 'null' ? env.ghprbPullId : null
-  String suffix = workspaceSuffix(repo, revision, env.ghprbGhRepository, env.ghprbTargetBranch)
+  String base = env.ghprbTargetBranch ? null : releaseBranch(repo, revision)
+  String suffix = workspaceSuffix(repo, revision, env.ghprbGhRepository, env.ghprbTargetBranch, base)
   // The node's default workspace is workspace/<job>; asking for it again gives <job>@2
   String workspace = suffix ? "workspace/${env.JOB_BASE_NAME}${suffix}" : ''
   String path = "%WORKSPACE%\\tools\\buildsteps\\windows\\${dir}"
@@ -256,14 +257,17 @@ mkdir -p "${target}"
 mv upload/${t.nightly} "${target}/\"${t.nightlyOk ? ' || /bin/true' : ''}""".toString()
 }
 
-/** A workspace of its own for each release branch of xbmc's own repository, or a PR to one. */
+/** A workspace of its own for each release branch of xbmc's own repository, or a PR to one, or a branch based on one. */
 @NonCPS
-String workspaceSuffix(String repo, String revision, String ghRepository, String targetBranch) {
+String workspaceSuffix(String repo, String revision, String ghRepository, String targetBranch, String base = null) {
   if (repo == 'xbmc' && revision in RELEASE_BRANCHES) {
     return '_' + revision
   }
   if (ghRepository == 'xbmc/xbmc' && targetBranch in RELEASE_BRANCHES) {
     return '_' + targetBranch
+  }
+  if (base in RELEASE_BRANCHES) {
+    return '_' + base
   }
   return ''
 }

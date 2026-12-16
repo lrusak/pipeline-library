@@ -33,7 +33,7 @@ def call() {
   // The first build has no parameters yet, so it takes the defaults
   String repo = params.GITHUB_REPO ?: 'xbmc'
   String revision = params.Revision ?: 'master'
-  String suffix = workspaceSuffix(repo, revision)
+  String suffix = workspaceSuffix(repo, revision, releaseBranch(repo, revision))
   // The node's default workspace is workspace/<job>; asking for it again gives <job>@2
   String workspace = suffix ? "workspace/${env.JOB_BASE_NAME}${suffix}" : ''
 
@@ -117,8 +117,11 @@ Map checkoutRevision(String repo, String revision) {
     ]])
 }
 
-/** A workspace of its own for each release branch of xbmc's own repository. */
+/** A workspace of its own for each release branch of xbmc's own repository, or a branch based on one. */
 @NonCPS
-String workspaceSuffix(String repo, String revision) {
-  return repo == 'xbmc' && revision in ['Nexus', 'Omega', 'Piers'] ? '-' + revision : ''
+String workspaceSuffix(String repo, String revision, String base = null) {
+  if (repo == 'xbmc' && revision in ['Nexus', 'Omega', 'Piers']) {
+    return '-' + revision
+  }
+  return base in ['Nexus', 'Omega', 'Piers'] ? '-' + base : ''
 }

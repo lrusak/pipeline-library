@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test
 
 class BuildFreeBSDTest extends DeclarativePipelineTest {
     def script
+    // What releaseBranch finds for a revision: null when it can't tell
+    String base
     Map params = [:]
     List scripts = []
     List checkouts = []
@@ -21,6 +23,7 @@ class BuildFreeBSDTest extends DeclarativePipelineTest {
     @BeforeEach
     void setUp() {
         super.setUp()
+        helper.registerAllowedMethod('releaseBranch', [String, String]) { String repo, String revision -> base }
         binding.getVariable('env').putAll([JOB_BASE_NAME: 'FreeBSD-pipeline', BUILD_NUMBER: '7'])
         binding.setVariable('params', params)
 
@@ -93,6 +96,18 @@ class BuildFreeBSDTest extends DeclarativePipelineTest {
         script.call()
         assert workspaces == ['workspace/FreeBSD-pipeline-Omega']
         assert script.workspaceSuffix('lrusak', 'Omega') == ''
+    }
+
+    @Test
+    void buildsABranchInTheWorkspaceOfItsBase() {
+        params.putAll([GITHUB_REPO: 'lrusak', Revision: 'shield.p'])
+        base = 'Piers'
+        script.call()
+        assert workspaces == ['workspace/FreeBSD-pipeline-Piers']
+        workspaces.clear()
+        base = ''
+        script.call()
+        assert workspaces == ['']
     }
 
     @Test
