@@ -55,8 +55,10 @@ def call(Map config = [:]) {
 
   Map results = [:]
   Map runs = [:]
+  Map times = [:]
   node('buildall') {
     ws("workspace/${isChoice ? 'BuildMulti-Choice' : 'BuildMulti-All'}-pipeline") {
+      buildTimes.started()
       String sha = checkoutRevision(current.GITHUB_REPO, current.Revision)
       currentBuild.displayName = "${current.GITHUB_REPO}-${current.Revision}-${sha.take(7)}-${env.BUILD_NUMBER}"
 
@@ -68,12 +70,14 @@ def call(Map config = [:]) {
               platform.containsKey('retries') ? platform.retries as int : 1, "${current.GITHUB_REPO}/xbmc".toString())
           results[platform.name] = run.result
           runs[platform.name] = run.runId
+          times[platform.name] = run
         }
       }
       parallel branches
     }
   }
 
+  buildTimes.publish(platforms*.name, times)
   for (Map t : addonTables(addonBadges(runs))) {
     echo t.log
     manager.createSummary(t.icon).appendText(t.html, false)

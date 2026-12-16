@@ -77,11 +77,14 @@ List forMode(String mode) {
 
 /**
  * Starts a platform job with the parameters and pinned commit, waits for it, and retries it as
- * MultiJob does on a known failure. Returns its result.
+ * MultiJob does on a known failure. Returns its result and, over all attempts, the time it queued and
+ * the time it built, in milliseconds.
  */
 Map run(Map p, Map params, String pin, int retries, String pinRepo = 'xbmc/xbmc') {
   Long itemId = null
   String runId = null
+  long queued = 0
+  long built = 0
   int attempt = 0
   try {
     while (true) {
@@ -97,11 +100,13 @@ Map run(Map p, Map params, String pin, int retries, String pinRepo = 'xbmc/xbmc'
         return [result: 'ABORTED', runId: null]
       }
       runId = s.id
+      queued += s.queued ?: 0
       echo "${p.name}: started ${s.name} ${s.url}"
       waitUntil(initialRecurrencePeriod: 15000, quiet: true) {
         s = runState(runId)
         return !s.building
       }
+      built += s.duration ?: 0
       echo "${p.name}: ${s.name} finished with ${s.result}"
       if (s.result in ['UNSTABLE', 'FAILURE'] && isKnownFailure(runId)) {
         if (attempt < retries) {
@@ -111,7 +116,7 @@ Map run(Map p, Map params, String pin, int retries, String pinRepo = 'xbmc/xbmc'
         }
         echo "${p.name}: known failure, no retries left"
       }
-      return [result: s.result, runId: runId]
+      return [result: s.result, runId: runId, queued: queued, built: built]
     }
   } catch (FlowInterruptedException e) {
     stop(itemId, runId)
@@ -177,7 +182,8 @@ Map queueState(Long itemId) {
     if (run == null) {
       return [state: 'QUEUED']
     }
-    return [state: 'STARTED', id: run.externalizableId, url: run.absoluteUrl, name: run.fullDisplayName]
+    return [state: 'STARTED', id: run.externalizableId, url: run.absoluteUrl, name: run.fullDisplayName,
+            queued: run.startTimeInMillis - run.timeInMillis]
   }
   return [state: 'QUEUED']
 }
@@ -186,7 +192,7 @@ Map queueState(Long itemId) {
 Map runState(String runId) {
   Run run = Run.fromExternalizableId(runId)
   return [building: run.isBuilding(), result: run.result?.toString() ?: 'FAILURE', url: run.absoluteUrl,
-          name: run.fullDisplayName]
+          name: run.fullDisplayName, duration: run.duration]
 }
 
 /** MultiJob's retry rule: a line of the log matches one of the failure rules. */

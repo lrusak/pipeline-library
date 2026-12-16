@@ -57,14 +57,16 @@ def call(Map config = [:]) {
   setStatus(pr.head, 'PENDING', 'Build triggered for merge commit.')
 
   String result
+  Map times = [:]
   try {
     // The category BuildMulti-PR is in, so only one PR builds at a time across both jobs
     throttle(['BuildMulti']) {
       node('buildall') {
         timeout(time: 300, unit: 'MINUTES') {
           ws('workspace/BuildMulti-PR-pipeline') {
+            buildTimes.started()
             setStatus(pr.head, 'PENDING', 'Build started for merge commit.')
-            result = buildPR(prId, pr)
+            result = buildPR(prId, pr, times)
           }
         }
       }
@@ -73,6 +75,7 @@ def call(Map config = [:]) {
     setStatus(pr.head, 'FAILURE', 'Build finished. ')
     throw e
   }
+  buildTimes.publish(platformsFor(pr.base)*.name, times)
   if (result == 'NOT_BUILT') {
     currentBuild.result = result
     return
@@ -86,7 +89,7 @@ def call(Map config = [:]) {
   notifySlack(result, pr.title)
 }
 
-String buildPR(int prId, Map pr) {
+String buildPR(int prId, Map pr, Map times) {
   if (mergeableUnknown(currentBuild.rawBuild, prId)) {
     sleep 10
   }
@@ -104,7 +107,11 @@ String buildPR(int prId, Map pr) {
   Map branches = [:]
   for (Map p : platformsFor(pr.base)) {
     Map platform = p
-    branches[platform.name] = { results[platform.name] = runPlatform(platform, ghprb, mergeSha, prId) }
+    branches[platform.name] = {
+      Map run = runPlatform(platform, ghprb, mergeSha, prId)
+      results[platform.name] = run.result
+      times[platform.name] = run
+    }
   }
   parallel branches
   return platformJobs.combined(results.values())
@@ -153,8 +160,8 @@ done
 }
 
 /** Starts a platform job, waits for it, and retries it as MultiJob does on a known failure. */
-String runPlatform(Map p, Map ghprb, String mergeSha, int prId) {
-  return platformJobs.run(p, jobParams(p, ghprb, prId), p.bare ? null : mergeSha, (p.retries ?: 1) as int).result
+Map runPlatform(Map p, Map ghprb, String mergeSha, int prId) {
+  return platformJobs.run(p, jobParams(p, ghprb, prId), p.bare ? null : mergeSha, (p.retries ?: 1) as int)
 }
 
 void setStatus(String sha, String state, String description) {

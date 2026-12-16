@@ -31,7 +31,13 @@ class BuildMultiPRTest extends BasePipelineTest {
         super.setUp()
         binding.getVariable('env').putAll([CHANGE_ID: '123', BUILD_NUMBER: '7', BUILD_URL: 'https://jenkins/pr/7/',
             JOB_NAME: 'BuildMulti-PR-pipeline/PR-123', WORKSPACE: '/ws'])
-        binding.getVariable('currentBuild').putAll([durationString: '1 min 2 sec and counting', previousBuild: null])
+        binding.getVariable('currentBuild').putAll([durationString: '1 min 2 sec and counting', previousBuild: null,
+            startTimeInMillis: System.currentTimeMillis() - 300_000])
+        binding.setVariable('manager', [createSummary: { String icon ->
+            Map summary = [icon: icon]
+            summaries << summary
+            [appendText: { String html, boolean escape -> summary.html = html }]
+        }])
 
         helper.registerAllowedMethod('properties', [List], null)
         helper.registerAllowedMethod('disableConcurrentBuilds', [Map], null)
@@ -46,6 +52,7 @@ class BuildMultiPRTest extends BasePipelineTest {
 
         jobs = loadScript('vars/platformJobs.groovy')
         binding.setVariable('platformJobs', jobs)
+        binding.setVariable('buildTimes', loadScript('vars/buildTimes.groovy'))
         script = loadScript('vars/buildMultiPR.groovy')
         pr = [head: 'headsha', author: 'Lukas Rusak', authorEmail: 'lukas@example.com', title: 'Fix the thing',
               body: '', base: 'master', source: 'fix-thing', login: 'lrusak',
@@ -65,16 +72,20 @@ class BuildMultiPRTest extends BasePipelineTest {
             items[id] = job
             return id
         }
-        jobs.metaClass.queueState = { Long id -> [state: 'STARTED', id: "${items[id]}#${id}".toString(), name: items[id]] }
+        jobs.metaClass.queueState = { Long id ->
+            [state: 'STARTED', id: "${items[id]}#${id}".toString(), name: items[id], queued: 125_000]
+        }
         jobs.metaClass.runState = { String runId ->
             String job = runId.split('#')[0]
             List queue = results[job] ?: []
-            [building: false, result: queue ? queue.remove(0) : 'SUCCESS', name: job]
+            [building: false, result: queue ? queue.remove(0) : 'SUCCESS', name: job, duration: 3_780_000]
         }
         jobs.metaClass.isKnownFailure = { String runId -> knownFailure }
         jobs.metaClass.stop = { Long itemId, String runId -> stopped << runId }
         script.metaClass.reviewComments = { b, int id -> reviews++; [] }
     }
+
+    List summaries = []
 
     String result() {
         binding.getVariable('currentBuild').result
@@ -89,6 +100,15 @@ class BuildMultiPRTest extends BasePipelineTest {
     }
 
     // Skip rules
+
+    @Test
+    void publishesTheTimeEachPlatformQueuedAndBuilt() {
+        script.call()
+        assert summaries*.icon == ['clock.png']
+        assert summaries[0].html.contains('<b>This run waited ')
+        assert summaries[0].html.contains('<tr><td>WIN-64</td><td align="right">2m 5s</td><td align="right">1h 3m</td><td>SUCCESS</td></tr>')
+        assert summaries[0].html.count('<tr><td>') == scheduled.size()
+    }
 
     @Test
     void skipsOtherAuthorsWithoutAStatus() {

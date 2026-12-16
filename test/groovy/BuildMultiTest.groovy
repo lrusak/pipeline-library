@@ -34,7 +34,8 @@ class BuildMultiTest extends BasePipelineTest {
         binding.getVariable('env').putAll([JOB_NAME: 'BuildMulti-All-pipeline', BUILD_NUMBER: '9',
             BUILD_URL: 'https://jenkins/all/9/', WORKSPACE: '/ws'])
         binding.setVariable('params', params)
-        binding.getVariable('currentBuild').putAll([durationString: '2 hr 3 min and counting', previousBuild: null])
+        binding.getVariable('currentBuild').putAll([durationString: '2 hr 3 min and counting', previousBuild: null,
+            startTimeInMillis: System.currentTimeMillis() - 300_000])
         binding.setVariable('manager', [createSummary: { String icon ->
             Map summary = [icon: icon]
             summaries << summary
@@ -57,9 +58,10 @@ class BuildMultiTest extends BasePipelineTest {
 
         jobs = loadScript('vars/platformJobs.groovy')
         binding.setVariable('platformJobs', jobs)
+        binding.setVariable('buildTimes', loadScript('vars/buildTimes.groovy'))
         jobs.metaClass.run = { Map p, Map jobParams, String pin, int retries, String pinRepo ->
             started[p.name] = [job: p.job, params: jobParams, pin: pin, retries: retries, pinRepo: pinRepo]
-            [result: results[p.name] ?: 'SUCCESS', runId: "${p.job}#1".toString()]
+            [result: results[p.name] ?: 'SUCCESS', runId: "${p.job}#1".toString(), queued: 125_000, built: 3_780_000]
         }
         script = loadScript('vars/buildMulti.groovy')
         script.metaClass.buildCause = { build -> 'TIMERTRIGGER' }
@@ -134,6 +136,14 @@ class BuildMultiTest extends BasePipelineTest {
             'BUILD_BINARY_ADDONS']
         assert definitions.find { it.name == 'Configuration' }.choices == ['Default', 'Release', 'Debug']
         assert discarder == [daysToKeepStr: '14', numToKeepStr: '20', artifactNumToKeepStr: '5']
+    }
+
+    @Test
+    void publishesTheTimeEachPlatformQueuedAndBuilt() {
+        script.call()
+        assert summaries[0].icon == 'clock.png'
+        assert summaries[0].html.contains('<tr><td>OSX-64</td><td align="right">2m 5s</td><td align="right">1h 3m</td><td>SUCCESS</td></tr>')
+        assert summaries[0].html.count('<tr><td>') == ALL.size()
     }
 
     @Test
@@ -276,8 +286,8 @@ class BuildMultiTest extends BasePipelineTest {
             ['OSX-64': ['Build of binary addons failed.<br/><b>pvr.b</b>']]
         }
         script.call()
-        assert summaries*.icon == ['error.gif']
-        assert summaries[0].html.startsWith('<h1>binary addons failed on all platforms</h1>')
+        assert summaries*.icon == ['clock.png', 'error.gif']
+        assert summaries[1].html.startsWith('<h1>binary addons failed on all platforms</h1>')
     }
 
     @Test
