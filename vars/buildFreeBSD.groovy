@@ -33,7 +33,7 @@ def call() {
   // The first build has no parameters yet, so it takes the defaults
   String repo = params.GITHUB_REPO ?: 'xbmc'
   String revision = params.Revision ?: 'master'
-  String suffix = workspaceSuffix(repo, revision)
+  String suffix = platformCommon.workspaceSuffix(repo, revision, null, null, '-')
   // The node's default workspace is workspace/<job>; asking for it again gives <job>@2
   String workspace = suffix ? "workspace/${env.JOB_BASE_NAME}${suffix}" : ''
 
@@ -66,9 +66,7 @@ def call() {
       stage('Checkout') {
         steps {
           script {
-            // The freestyle job's SCM checkout retry count of 4: five attempts
-            Map scm = retry(5) { checkoutRevision(repo, revision) }
-            currentBuild.displayName = "${repo}-${revision}-${scm.GIT_COMMIT.take(7)}-#${env.BUILD_NUMBER}"
+            platformCommon.checkoutRevision(repo: repo, revision: revision, reference: '', timeout: 40, honorRefspec: false)
           }
         }
       }
@@ -102,23 +100,4 @@ void publishResults() {
     recordIssues tools: [clang()], filters: [includeFile('xbmc/.*')],
         qualityGates: [[threshold: 2, type: 'TOTAL', criticality: 'FAILURE']]
   }
-}
-
-Map checkoutRevision(String repo, String revision) {
-  return checkout([$class: 'GitSCM',
-    branches: [[name: revision]],
-    browser: [$class: 'GithubWeb', repoUrl: "https://github.com/${repo}/xbmc/"],
-    userRemoteConfigs: [[url: "https://github.com/${repo}/xbmc.git", credentialsId: 'github-app-xbmc',
-      refspec: "+refs/heads/*:refs/remotes/origin/* +refs/heads/*:refs/remotes/${repo}/*"]],
-    extensions: [
-      [$class: 'CloneOption', shallow: false, noTags: false, reference: '', timeout: 40, depth: 0, honorRefspec: false],
-      [$class: 'CheckoutOption', timeout: 20],
-      [$class: 'PruneStaleBranch'],
-    ]])
-}
-
-/** A workspace of its own for each release branch of xbmc's own repository. */
-@NonCPS
-String workspaceSuffix(String repo, String revision) {
-  return repo == 'xbmc' && revision in ['Nexus', 'Omega', 'Piers'] ? '-' + revision : ''
 }
