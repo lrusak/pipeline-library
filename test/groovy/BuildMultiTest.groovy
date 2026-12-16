@@ -244,8 +244,8 @@ class BuildMultiTest extends BasePipelineTest {
         assert slack.isEmpty()
         results['TVOS'] = 'FAILURE'
         script.call()
-        assert slack == [[color: 'danger',
-            message: 'BuildMulti-All-pipeline - xbmc-master-0123456-9 Failure after 2 hr 3 min (<https://jenkins/all/9/|Open>)']]
+        assert slack.size() == 1 && slack[0].color == 'danger'
+        assert slack[0].message ==~ /BuildMulti-All-pipeline - xbmc-master-0123456-9 Failure after 0s \(waited 5m \d+s\) \(<https:\/\/jenkins\/all\/9\/\|Open>\)/
         slack.clear()
         binding.getVariable('currentBuild').previousBuild = [result: 'FAILURE']
         script.call()

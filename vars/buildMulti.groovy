@@ -107,9 +107,8 @@ void notifySlack(String result) {
     return
   }
   String status = currentBuild.previousBuild?.result == 'FAILURE' ? 'Still Failing' : 'Failure'
-  String duration = currentBuild.durationString.replace(' and counting', '')
   slackSend color: 'danger',
-      message: "${env.JOB_NAME} - ${currentBuild.displayName} ${status} after ${duration} (<${env.BUILD_URL}|Open>)"
+      message: "${env.JOB_NAME} - ${currentBuild.displayName} ${status} after ${buildTimes.slack()} (<${env.BUILD_URL}|Open>)"
 }
 
 /** The job's own parameters, which MultiJob passes on to every platform job. */

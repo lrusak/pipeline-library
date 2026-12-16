@@ -23,6 +23,12 @@ void describe() {
   currentBuild.description = text(times())
 }
 
+/** The build time and the wait, for a Slack message. */
+String slack() {
+  Map t = times()
+  return "${duration(t.built)} (waited ${duration(t.waited)})".toString()
+}
+
 @NonCPS
 String text(Map t) {
   return t.began ? "waited ${duration(t.waited)}, built in ${duration(t.built)}".toString()

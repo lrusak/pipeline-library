@@ -237,8 +237,7 @@ class BuildMultiPRTest extends BasePipelineTest {
         assert reviews == 1
         assert slack.size() == 1
         assert slack[0].color == 'good'
-        assert slack[0].message == 'BuildMulti-PR-pipeline/PR-123 - pr123-abcdef1-7 Success after 1 min 2 sec ' +
-            '(<https://jenkins/pr/7/|Open>)\nFix the thing'
+        assert slack[0].message ==~ /BuildMulti-PR-pipeline\/PR-123 - pr123-abcdef1-7 Success after 0s \(waited 5m \d+s\) \(<https:\/\/jenkins\/pr\/7\/\|Open>\)\nFix the thing/
     }
 
     @Test

@@ -184,9 +184,8 @@ void notifySlack(String result, String title) {
   if (!m) {
     return
   }
-  String duration = currentBuild.durationString.replace(' and counting', '')
   slackSend color: m.color,
-      message: "${env.JOB_NAME} - ${currentBuild.displayName} ${m.status} after ${duration} (<${env.BUILD_URL}|Open>)\n${title}"
+      message: "${env.JOB_NAME} - ${currentBuild.displayName} ${m.status} after ${buildTimes.slack()} (<${env.BUILD_URL}|Open>)\n${title}"
 }
 
 @NonCPS
