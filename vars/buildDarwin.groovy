@@ -196,6 +196,7 @@ def call(Map config) {
           stage('Checkout') {
             steps {
               script {
+                buildTimes.started()
                 // The freestyle jobs' SCM checkout retry count of 4: five attempts
                 Map scm = retry(5) { checkoutRevision(repo, revision, pullId) }
                 currentBuild.displayName = "${repo}-${revision}-${scm.GIT_COMMIT.take(7)}-#${env.BUILD_NUMBER}"
@@ -231,6 +232,7 @@ def call(Map config) {
         post {
           always {
             script {
+              buildTimes.describe()
               publishResults(p, revision, upload)
             }
           }

@@ -21,6 +21,8 @@ class BuildFreeBSDTest extends DeclarativePipelineTest {
     @BeforeEach
     void setUp() {
         super.setUp()
+        binding.setVariable('buildTimes', loadScript('vars/buildTimes.groovy'))
+        binding.getVariable('currentBuild').startTimeInMillis = System.currentTimeMillis() - 90000
         binding.getVariable('env').putAll([JOB_BASE_NAME: 'FreeBSD-pipeline', BUILD_NUMBER: '7'])
         binding.setVariable('params', params)
 
@@ -123,5 +125,11 @@ class BuildFreeBSDTest extends DeclarativePipelineTest {
         }
         assert !scripts.any { it.contains('run-tests') }
         assert junit.isEmpty()
+    }
+
+    @Test
+    void describesTheBuildByItsWaitAndItsBuildTime() {
+        script.call()
+        assert binding.getVariable('currentBuild').description ==~ /waited 1m \d+s, built in \d+s/
     }
 }

@@ -31,6 +31,8 @@ class BuildWindowsTest extends DeclarativePipelineTest {
     @BeforeEach
     void setUp() {
         super.setUp()
+        binding.setVariable('buildTimes', loadScript('vars/buildTimes.groovy'))
+        binding.getVariable('currentBuild').startTimeInMillis = System.currentTimeMillis() - 90000
         binding.getVariable('env').putAll([JOB_BASE_NAME: 'WIN-64-pipeline', BUILD_NUMBER: '7', WORKSPACE: 'C:/ws',
             BUILD_TAG: 'jenkins-WIN-64-pipeline-7'])
         binding.getVariable('currentBuild').currentResult = 'SUCCESS'
@@ -341,5 +343,11 @@ mv upload/*Setup-*-x86.exe "/var/www/downloads/nightlies/windows/win32/master/"'
         assert archived == [[artifacts: 'project/Win32BuildSetup/*Setup-*-x86.exe', allowEmptyArchive: true]]
         assert badges.size() == 1
         assert uploads.isEmpty()
+    }
+
+    @Test
+    void describesTheBuildByItsWaitAndItsBuildTime() {
+        script.call(platform: 'x64')
+        assert binding.getVariable('currentBuild').description ==~ /waited 1m \d+s, built in \d+s/
     }
 }

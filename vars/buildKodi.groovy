@@ -164,6 +164,7 @@ def call(Map buildParams = [:]) {
             stage('Checkout Scm') {
                 steps {
                     script {
+                        buildTimes.started()
                         env.GITHUB_REPO = params.GITHUB_REPO.trim()
 
                         if (env.ghprbPullId && env.ghprbPullId != 'null') {
@@ -477,6 +478,7 @@ def call(Map buildParams = [:]) {
         post {
             always {
                 script {
+                    buildTimes.describe()
                     if(env.BUILD_BINARY_ADDONS == 'true') {
                       addonStatusBadge(env.WORKSPACE + '/cmake/addons/.success', env.WORKSPACE + '/cmake/addons/.failure')
                     }

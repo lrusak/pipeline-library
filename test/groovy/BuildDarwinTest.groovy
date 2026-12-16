@@ -30,6 +30,8 @@ class BuildDarwinTest extends DeclarativePipelineTest {
     @BeforeEach
     void setUp() {
         super.setUp()
+        binding.setVariable('buildTimes', loadScript('vars/buildTimes.groovy'))
+        binding.getVariable('currentBuild').startTimeInMillis = System.currentTimeMillis() - 90000
         binding.getVariable('env').putAll([JOB_BASE_NAME: 'OSX-64-pipeline', BUILD_NUMBER: '7', WORKSPACE: '/ws'])
         helper.registerAllowedMethod('excludeCategory', [String]) { String c -> "exclude:${c}".toString() }
         binding.setVariable('params', params)
@@ -330,5 +332,11 @@ mv upload/*x86_64.dmg "/var/www/downloads/nightlies/osx/x86_64/master/"'''
     void tellsThePackageStepWhetherItUploadsBeforeParametersAreDeclared() {
         script.call(platform: 'osx64')
         assert environments == [['UPLOAD_RESULT=true']]
+    }
+
+    @Test
+    void describesTheBuildByItsWaitAndItsBuildTime() {
+        script.call(platform: 'osx64')
+        assert binding.getVariable('currentBuild').description ==~ /waited 1m \d+s, built in \d+s/
     }
 }
