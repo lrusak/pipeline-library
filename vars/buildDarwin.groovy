@@ -275,11 +275,8 @@ void runStage(Map p, String dir, boolean upload, String stage) {
   }
 }
 
-/** The freestyle jobs' publishers: the packages, the addon badge, the warnings and, without a Tests stage, the test results. */
+/** The freestyle jobs' publishers: the packages, the addon badge and the warnings. */
 void publishResults(Map p) {
-  if (!p.mac) {
-    platformCommon.publishTests('gtestresults.xml')
-  }
   boolean built = currentBuild.currentResult in ['SUCCESS', 'UNSTABLE']
   // A missing package fails a build that hasn't already failed
   archiveArtifacts artifacts: p.packages, allowEmptyArchive: !built

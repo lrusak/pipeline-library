@@ -321,6 +321,7 @@ class BuildDarwinTest extends DeclarativePipelineTest {
             'make-xbmc', 'package']
         assert stagesRun == ['Checkout', 'Prepare', 'Depends', 'Build', 'Package', 'Upload']
         assert credentials.isEmpty()
+        assert junit.isEmpty()
         assert nodes() == ['ios-aarch64']
         assert definitions.find { it.name == 'RUN_TESTS' }.defaultValue == false
         assert definitions.find { it.name == 'ADDONS' }.defaultValue == 'all'
