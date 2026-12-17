@@ -15,7 +15,7 @@ def call(Map config = [:]) {
     String uploadFolder = platformCommon.isNightly() ? 'nightlies' : 'test-builds'
 
     // buildKodi named the workspace after the platform and its render system, and the existing one is kept
-    kodiCommon.setEnvironment(config, 'linux_webosgles')
+    kodiCommon.setWorkspace('linux_webosgles')
 
     String verifyHash = ''
     String uploadSubDir = ''
@@ -61,7 +61,7 @@ def call(Map config = [:]) {
             stage('Prepare') {
                 steps {
                     script {
-                        kodiCommon.setBuildThreads(config)
+                        kodiCommon.prepare(config)
                         env.BUILD_HOST = 'arm-webos-linux-gnueabi'
                         env.CONFIGURATION = params.Configuration == 'Default' ? 'Release' : params.Configuration
                         String toolchain = config.containsKey('toolchain_path') ? config.toolchain_path : '/usr'

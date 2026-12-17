@@ -16,7 +16,7 @@ def call(Map config = [:]) {
 
     // A workspace of its own: without a suffix the container gets '<job>@2', and emscripten reads the '@'
     // in its preload paths as a separator.
-    kodiCommon.setEnvironment(config, 'wasm_wasm32')
+    kodiCommon.setWorkspace('wasm_wasm32')
 
     String verifyHash = ''
     String uploadSubDir = ''
@@ -62,7 +62,7 @@ def call(Map config = [:]) {
             stage('Prepare') {
                 steps {
                     script {
-                        kodiCommon.setBuildThreads(config)
+                        kodiCommon.prepare(config)
                         env.BUILD_HOST = 'wasm32-unknown-emscripten'
                         env.CONFIGURATION = params.Configuration == 'Default' ? 'Release' : params.Configuration
                         env.Configuration = env.CONFIGURATION

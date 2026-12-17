@@ -109,29 +109,25 @@ void validateParams(String caller, Map given, List validParams) {
   }
 }
 
-/**
- * Sets BUILDTHREADS to the pipeline's `buildthreads` argument (at most 64), else to the node's own
- * BUILDTHREADS, else 64. Run it on the agent, where the node's environment is visible.
- */
-void setBuildThreads(Map config) {
-  env.BUILDTHREADS = config.containsKey('buildthreads') ? (config.buildthreads <= 64 ? config.buildthreads : 64) :
-      (env.BUILDTHREADS ?: 64)
+/** Names the workspace the agent is allocated, which is needed before there is an agent. */
+void setWorkspace(String platformSuffix) {
+  env.WORKSPACESUFFIX = platformSuffix + platformCommon.workspaceSuffix(params.GITHUB_REPO ?: 'xbmc', params.Revision ?: 'master',
+      env.ghprbGhRepository, env.ghprbTargetBranch)
 }
 
 /**
- * Sets the environment every Kodi pipeline starts with. `config` is the pipeline's named arguments
- * (addons) and `platformSuffix` is the platform's part of the workspace name.
+ * Sets the environment the build steps read, on the agent, where the node's own environment is visible.
+ * `config` is the pipeline's named arguments: BUILDTHREADS is `buildthreads` (at most 64), else the
+ * node's, else 64.
  */
-void setEnvironment(Map config, String platformSuffix) {
-  env.WORKSPACESUFFIX = platformSuffix + platformCommon.workspaceSuffix(params.GITHUB_REPO ?: 'xbmc', params.Revision ?: 'master',
-      env.ghprbGhRepository, env.ghprbTargetBranch)
+void prepare(Map config) {
+  env.BUILDTHREADS = config.containsKey('buildthreads') ? (config.buildthreads <= 64 ? config.buildthreads : 64) :
+      (env.BUILDTHREADS ?: 64)
   env.TARBALLS_DIR = '$WORKSPACE/../xbmc-tarballs'
-  env.CONFIGURATION = params.Configuration == 'Release' ? 'Release' : 'Debug'
   env.BUILD_CAUSE = env.BUILD_CAUSE ?: 'manual'
   env.UPSTREAM_BUILD_CAUSE = env.UPSTREAM_BUILD_CAUSE ?: 'none'
   env.ADDONS = config.addons ?: params.ADDONS
   env.BUILD_BINARY_ADDONS = params.BUILD_BINARY_ADDONS
-  env.PULLID = ''
 }
 
 /** Whether the build is to be uploaded: UPLOAD_RESULT, which a calling job may pass as an environment variable. */

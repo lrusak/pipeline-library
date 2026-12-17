@@ -98,7 +98,7 @@ class KodiCommonTest extends BasePipelineTest {
     @Test
     void givesAReleaseBranchOfXbmcAWorkspaceOfItsOwn() {
         params.putAll([GITHUB_REPO: 'xbmc', Revision: 'Piers'])
-        script.setEnvironment([:], 'linux_x86_64gl')
+        script.setWorkspace('linux_x86_64gl')
         assert binding.getVariable('env').WORKSPACESUFFIX == 'linux_x86_64gl_Piers'
     }
 
@@ -106,37 +106,37 @@ class KodiCommonTest extends BasePipelineTest {
     void givesAPullRequestToAReleaseBranchTheBranchsWorkspace() {
         params.putAll([GITHUB_REPO: 'xbmc', Revision: 'PR1'])
         binding.getVariable('env').putAll([ghprbGhRepository: 'xbmc/xbmc', ghprbTargetBranch: 'Omega'])
-        script.setEnvironment([:], '')
+        script.setWorkspace('')
         assert binding.getVariable('env').WORKSPACESUFFIX == '_Omega'
     }
 
     @Test
     void keepsAForksBranchOutOfTheReleaseBranchWorkspace() {
         params.putAll([GITHUB_REPO: 'lrusak', Revision: 'Piers'])
-        script.setEnvironment([:], '')
+        script.setWorkspace('')
         assert binding.getVariable('env').WORKSPACESUFFIX == ''
     }
 
     @Test
     void takesTheThreadsFromTheCallOverTheNode() {
         binding.getVariable('env').BUILDTHREADS = '16'
-        script.setBuildThreads([buildthreads: 8])
+        script.prepare([buildthreads: 8])
         assert binding.getVariable('env').BUILDTHREADS == 8
     }
 
     @Test
     void takesTheNodesThreadsWhenTheCallHasNone() {
         binding.getVariable('env').BUILDTHREADS = '16'
-        script.setBuildThreads([:])
+        script.prepare([:])
         assert binding.getVariable('env').BUILDTHREADS == '16'
     }
 
     @Test
     void usesAtMost64ThreadsFromTheCallAndDefaultsTo64() {
-        script.setBuildThreads([buildthreads: 128])
+        script.prepare([buildthreads: 128])
         assert binding.getVariable('env').BUILDTHREADS == 64
         binding.getVariable('env').remove('BUILDTHREADS')
-        script.setBuildThreads([:])
+        script.prepare([:])
         assert binding.getVariable('env').BUILDTHREADS == 64
     }
 }
