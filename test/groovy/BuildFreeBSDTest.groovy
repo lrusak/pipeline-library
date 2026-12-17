@@ -19,12 +19,14 @@ class BuildFreeBSDTest extends DeclarativePipelineTest {
     Map discarder
     List definitions = []
     boolean testResults = false
+    List stagesRun = []
     String failOn
 
     @BeforeEach
     void setUp() {
         super.setUp()
         TrackedBuild.install(binding)
+        helper.registerAllowedMethod('stage', [String, Closure]) { String n, Closure c -> stagesRun << n; c() }
         common = loadScript('vars/platformCommon.groovy')
         binding.setVariable('platformCommon', common)
         binding.getVariable('env').putAll([JOB_BASE_NAME: 'FreeBSD-pipeline', BUILD_NUMBER: '7', WORKSPACE: '/ws'])
@@ -65,12 +67,13 @@ class BuildFreeBSDTest extends DeclarativePipelineTest {
 
     @Test
     void runsTheFreestyleJobsStepsWithBash() {
+        params.RUN_TESTS = true
         script.call()
         assert scripts.every { it.startsWith('#!/usr/local/bin/bash\n') }
         assert scripts.collect { (it =~ /buildsteps\/freebsd\/([\w-]+)/)[0][1] } ==
             ['prepare-depends', 'configure-depends', 'make-depends', 'prepare-xbmc', 'configure-xbmc', 'make-xbmc',
              'run-tests']
-        assert scripts[6].contains('if [ "${RUN_TESTS}" == "true" ]')
+        assert scripts[4].contains('if [ "${RUN_TESTS}" == "true" ]')
     }
 
     @Test
@@ -135,6 +138,16 @@ class BuildFreeBSDTest extends DeclarativePipelineTest {
     }
 
     @Test
+    void runsTheStagesInTheUnifiedOrderAndSkipsTheTestsWhenNotAsked() {
+        script.call()
+        assert stagesRun == ['Checkout', 'Prepare', 'Depends', 'Build']
+        stagesRun.clear()
+        params.RUN_TESTS = true
+        script.call()
+        assert stagesRun == ['Checkout', 'Prepare', 'Depends', 'Build', 'Tests']
+    }
+
+    @Test
     void buildsOneAtATime() {
         script.call()
         assert oneAtATime == 1
@@ -142,6 +155,7 @@ class BuildFreeBSDTest extends DeclarativePipelineTest {
 
     @Test
     void stopsAtTheFirstFailedStep() {
+        params.RUN_TESTS = true
         failOn = 'make-xbmc'
         try {
             script.call()
