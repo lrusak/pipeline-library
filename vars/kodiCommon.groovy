@@ -110,11 +110,19 @@ void validateParams(String caller, Map given, List validParams) {
 }
 
 /**
+ * Sets BUILDTHREADS to the pipeline's `buildthreads` argument (at most 64), else to the node's own
+ * BUILDTHREADS, else 64. Run it on the agent, where the node's environment is visible.
+ */
+void setBuildThreads(Map config) {
+  env.BUILDTHREADS = config.containsKey('buildthreads') ? (config.buildthreads <= 64 ? config.buildthreads : 64) :
+      (env.BUILDTHREADS ?: 64)
+}
+
+/**
  * Sets the environment every Kodi pipeline starts with. `config` is the pipeline's named arguments
- * (buildthreads, addons) and `platformSuffix` is the platform's part of the workspace name.
+ * (addons) and `platformSuffix` is the platform's part of the workspace name.
  */
 void setEnvironment(Map config, String platformSuffix) {
-  env.BUILDTHREADS = config.containsKey('buildthreads') && config.buildthreads <= 64 ? config.buildthreads : 64
   env.WORKSPACESUFFIX = platformSuffix + platformCommon.workspaceSuffix(params.GITHUB_REPO ?: 'xbmc', params.Revision ?: 'master',
       env.ghprbGhRepository, env.ghprbTargetBranch)
   env.TARBALLS_DIR = '$WORKSPACE/../xbmc-tarballs'
