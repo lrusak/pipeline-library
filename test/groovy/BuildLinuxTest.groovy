@@ -27,6 +27,7 @@ class BuildLinuxTest extends DeclarativePipelineTest {
     @BeforeEach
     void setUp() {
         super.setUp()
+        helper.registerAllowedMethod('stage', [String, Closure]) { String n, Closure c -> stagesRun << n; c() }
         TrackedBuild.install(binding)
         binding.setVariable('kodiCommon', loadScript('vars/kodiCommon.groovy'))
         def common = loadScript('vars/platformCommon.groovy')
@@ -207,5 +208,15 @@ class BuildLinuxTest extends DeclarativePipelineTest {
         assert issues[0].qualityGates == [[threshold: 3, type: 'TOTAL', criticality: 'FAILURE']]
         assert issues[0].filters == ['include:xbmc/.*']
         assert badges == [['/ws/cmake/addons/.success', '/ws/cmake/addons/.failure']]
+    }
+
+    @Test
+    void runsTheStagesInTheUnifiedOrder() {
+        script.call(arch: 'x86_64')
+        assert stagesRun == ['Checkout', 'Prepare', 'Depends', 'Binary addons', 'Build']
+        stagesRun.clear()
+        params.RUN_TESTS = 'true'
+        script.call(arch: 'x86_64')
+        assert stagesRun.last() == 'Tests'
     }
 }

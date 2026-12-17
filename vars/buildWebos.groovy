@@ -58,7 +58,7 @@ def call(Map config = [:]) {
                 }
             }
 
-            stage('Environment setup') {
+            stage('Prepare') {
                 steps {
                     script {
                         env.BUILD_HOST = 'arm-webos-linux-gnueabi'
@@ -72,19 +72,12 @@ def call(Map config = [:]) {
                         env.filename = 'org.xbmc.kodi_*_arm.ipk'
                         uploadSubDir = uploadFolder == 'nightlies' ? "webos/${env.Revision}" : 'webos'
                         verifyHash = "_${env.CONFIGURATION}_"
-                    }
-                }
-            }
-
-            stage('Check depends') {
-                steps {
-                    script {
                         kodiCommon.checkDepends(verifyHash)
                     }
                 }
             }
 
-            stage('Build depends') {
+            stage('Depends') {
                 when { expression { return env.BUILD_DEPENDS == 'yes' } }
                 steps {
                     script {
@@ -93,7 +86,7 @@ def call(Map config = [:]) {
                 }
             }
 
-            stage('Build binary addons') {
+            stage('Binary addons') {
                 when { expression { return params.BUILD_BINARY_ADDONS } }
                 steps {
                     script {
@@ -102,7 +95,7 @@ def call(Map config = [:]) {
                 }
             }
 
-            stage('Build kodi') {
+            stage('Build') {
                 steps {
                     script {
                         kodiCommon.compileKodi()
@@ -110,7 +103,7 @@ def call(Map config = [:]) {
                 }
             }
 
-            stage('Package webos') {
+            stage('Package') {
                 steps {
                     script {
                         sh '''

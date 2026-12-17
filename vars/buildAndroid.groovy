@@ -76,7 +76,7 @@ def call(Map config) {
                 }
             }
 
-            stage('Environment setup') {
+            stage('Prepare') {
                 steps {
                     script {
                         env.BUILD_HOST = arch.host
@@ -88,19 +88,12 @@ def call(Map config) {
                         env.filename = "kodiapp-${arch.abi}-" + env.CONFIGURATION.toLowerCase()
                         uploadSubDir = uploadFolder == 'nightlies' ? "android/${arch.folder}/${env.Revision}" : "android/${arch.folder}"
                         verifyHash = "_${env.CONFIGURATION}_${sdkPath}_${ndkVer}"
-                    }
-                }
-            }
-
-            stage('Check depends') {
-                steps {
-                    script {
                         kodiCommon.checkDepends(verifyHash)
                     }
                 }
             }
 
-            stage('Build depends') {
+            stage('Depends') {
                 when { expression { return env.BUILD_DEPENDS == 'yes' } }
                 steps {
                     script {
@@ -109,7 +102,7 @@ def call(Map config) {
                 }
             }
 
-            stage('Build binary addons') {
+            stage('Binary addons') {
                 when { expression { return params.BUILD_BINARY_ADDONS } }
                 steps {
                     script {
@@ -118,7 +111,7 @@ def call(Map config) {
                 }
             }
 
-            stage('Build kodi') {
+            stage('Build') {
                 steps {
                     script {
                         kodiCommon.compileKodi()
@@ -126,7 +119,7 @@ def call(Map config) {
                 }
             }
 
-            stage('Package android') {
+            stage('Package') {
                 steps {
                     withCredentials([string(credentialsId: 'androidSigningKeyPassword', variable: 'SIGNING_KEY')]) {
                         sh '''
