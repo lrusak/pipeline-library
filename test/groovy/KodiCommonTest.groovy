@@ -104,4 +104,26 @@ class KodiCommonTest extends BasePipelineTest {
         assert descs[1].transfers == [[execCommand:
             '/usr/local/bin/jenkins-move-kodi.sh kodi-1-x86.apk,kodi-1-x86.aab test-builds/android/x86']]
     }
+
+    @Test
+    void givesAReleaseBranchOfXbmcAWorkspaceOfItsOwn() {
+        params.putAll([GITHUB_REPO: 'xbmc', Revision: 'Piers'])
+        script.setEnvironment([:], 'linux_x86_64gl')
+        assert binding.getVariable('env').WORKSPACESUFFIX == 'linux_x86_64gl_Piers'
+    }
+
+    @Test
+    void givesAPullRequestToAReleaseBranchTheBranchsWorkspace() {
+        params.putAll([GITHUB_REPO: 'xbmc', Revision: 'PR1'])
+        binding.getVariable('env').putAll([ghprbGhRepository: 'xbmc/xbmc', ghprbTargetBranch: 'Omega'])
+        script.setEnvironment([:], '')
+        assert binding.getVariable('env').WORKSPACESUFFIX == '_Omega'
+    }
+
+    @Test
+    void keepsAForksBranchOutOfTheReleaseBranchWorkspace() {
+        params.putAll([GITHUB_REPO: 'lrusak', Revision: 'Piers'])
+        script.setEnvironment([:], '')
+        assert binding.getVariable('env').WORKSPACESUFFIX == ''
+    }
 }

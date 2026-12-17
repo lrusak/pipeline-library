@@ -135,18 +135,14 @@ void validateParams(String caller, Map given, List validParams) {
   }
 }
 
-/** The workspace suffix of a release branch: one workspace per branch, as the freestyle jobs have. */
-String branchSuffix(String targetBranch) {
-  return ['Nexus', 'Omega', 'Piers'].contains(targetBranch) ? '_' + targetBranch : ''
-}
-
 /**
  * Sets the environment every Kodi pipeline starts with. `config` is the pipeline's named arguments
  * (buildthreads, addons) and `platformSuffix` is the platform's part of the workspace name.
  */
 void setEnvironment(Map config, String platformSuffix) {
   env.BUILDTHREADS = config.containsKey('buildthreads') && config.buildthreads <= 64 ? config.buildthreads : 64
-  env.WORKSPACESUFFIX = platformSuffix + branchSuffix(env.ghprbTargetBranch ?: params.Revision)
+  env.WORKSPACESUFFIX = platformSuffix + platformCommon.workspaceSuffix(params.GITHUB_REPO ?: 'xbmc', params.Revision ?: 'master',
+      env.ghprbGhRepository, env.ghprbTargetBranch)
   env.TARBALLS_DIR = '$WORKSPACE/../xbmc-tarballs'
   env.CONFIGURATION = params.Configuration == 'Release' ? 'Release' : 'Debug'
   env.BUILD_CAUSE = env.BUILD_CAUSE ?: 'manual'
