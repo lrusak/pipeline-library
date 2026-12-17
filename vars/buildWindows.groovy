@@ -14,7 +14,7 @@ import groovy.transform.Field
  * runs the dependency steps only when there is no make-depends.bat. `tests` is the folder run-tests.bat
  * writes its results to; UWP has no test step but publishes a gtestresults.xml if one turns up.
  * Each upload transfer sends `files` from `setup` and moves them on the mirror with `nightly` or
- * `test`, ignoring a failed move where `nightlyOk` or `testOk` is set. `packages` are archived.
+ * `test`. `packages` are archived.
  */
 @Field final Map PLATFORMS = [
   'x64': [label: 'win64', upload: true, binaryAddons: true, runTests: true, tests: 'kodi-build.x64',
@@ -33,8 +33,8 @@ import groovy.transform.Field
               packages: 'project/UWPBuildSetup/*-x64.msix,project/UWPBuildSetup/*-x64.cer',
               transfers: [[files: '*-x64.msix', nightly: '*-x64.msix', test: '*-x64.msix'],
                           [files: '*-x64.appxsym', nightly: '*-x64.appxsym', test: '*-x64.appxsym'],
-                          [files: '*-x64.appx', nightly: '*-x64.appx', test: '*-x64.appx', nightlyOk: true, testOk: true],
-                          [files: '*-x64.cer', nightly: '*-x64.cer', test: '*-x64.cer', nightlyOk: true]]],
+                          [files: '*-x64.appx', nightly: '*-x64.appx', test: '*-x64.appx'],
+                          [files: '*-x64.cer', nightly: '*-x64.cer', test: '*-x64.cer']]],
 ]
 
 // The freestyle jobs' batch steps, with @DIR@ for %WORKSPACE%\tools\buildsteps\windows\<platform>
@@ -180,20 +180,7 @@ List buildSteps(Map p, boolean makeDepends) {
 /** Uploads the build to the nightlies on a timer build, otherwise to the test builds. */
 void uploadPackages(Map p, String revision) {
   boolean nightly = platformCommon.isNightly()
-  List transfers = p.transfers.collect { Map t ->
-    sshTransfer(sourceFiles: "${p.setup}/${t.files}", removePrefix: p.setup, remoteDirectory: 'upload', flatten: false,
-        execTimeout: 120000, execCommand: moveCommand(t, p.uploadTo, revision, nightly))
-  }
-  platformCommon.uploadToMirrors(transfers)
-}
-
-@NonCPS
-String moveCommand(Map t, String folder, String revision, boolean nightly) {
-  if (!nightly) {
-    return "mv upload/${t.test} /var/www/downloads/test-builds/${folder}/${t.testOk ? ' || /bin/true' : ''}".toString()
-  }
-  String target = "/var/www/downloads/nightlies/${folder}/${revision}"
-  return """if [ -f "${target}" ]; then rm -f "${target}"; fi
-mkdir -p "${target}"
-mv upload/${t.nightly} "${target}/\"${t.nightlyOk ? ' || /bin/true' : ''}""".toString()
+  platformCommon.upload(p.transfers.collect { "${p.setup}/${it.files}".toString() }.join(','),
+      p.transfers.collect { nightly ? it.nightly : it.test }.join(','),
+      nightly ? 'nightlies' : 'test-builds', nightly ? "${p.uploadTo}/${revision}" : p.uploadTo)
 }

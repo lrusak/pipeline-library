@@ -61,21 +61,34 @@ boolean isNightly() {
   return env.BUILD_CAUSE == 'TIMERTRIGGER' || env.UPSTREAM_BUILD_CAUSE == 'TIMERTRIGGER'
 }
 
-/** Sends the transfers to the mirrors as the freestyle jobs did: three tries, 30 seconds apart, and a failed upload doesn't fail the build. */
-void uploadToMirrors(List transfers) {
+/**
+ * Copies the files matching sourceFiles to the mirrors' upload area, where jenkins-move-kodi.sh moves
+ * those named by the comma separated publishPattern to folder/subDir. Three tries, 30 seconds apart.
+ */
+void upload(String sourceFiles, String publishPattern, String folder, String subDir) {
+  echo "uploading ${sourceFiles}"
+  echo "calling /usr/local/bin/jenkins-move-kodi.sh ${publishPattern} ${folder}/${subDir}"
   int attempt = 0
-  try {
-    retry(3) {
-      if (attempt++ > 0) {
-        sleep time: 30, unit: 'SECONDS'
-      }
-      sshPublisher(failOnError: true, publishers: [
-        sshPublisherDesc(configName: 'Mirrors', verbose: false, transfers: transfers),
-      ])
+  retry(3) {
+    if (attempt++ > 0) {
+      sleep time: 30, unit: 'SECONDS'
     }
-  } catch (InterruptedException e) {
-    throw e
-  } catch (Exception e) {
-    echo "Upload failed: ${e.message}"
+    sshPublisher(
+      failOnError: true,
+      publishers: [
+        sshPublisherDesc(
+          configName: 'mirrors-upload',
+          transfers: [
+            sshTransfer(sourceFiles: sourceFiles, flatten: true)
+          ]
+        ),
+        sshPublisherDesc(
+          configName: 'jenkins-move-kodi',
+          transfers: [
+            sshTransfer(execCommand: "/usr/local/bin/jenkins-move-kodi.sh ${publishPattern} ${folder}/${subDir}")
+          ]
+        )
+      ]
+    )
   }
 }

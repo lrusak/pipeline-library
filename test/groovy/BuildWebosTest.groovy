@@ -173,7 +173,8 @@ class BuildWebosTest extends DeclarativePipelineTest {
         script.call()
         assert uploads[0].publishers[1].transfers[0].execCommand ==
             '/usr/local/bin/jenkins-move-kodi.sh org.xbmc.kodi_20261216-abcd1234-master_arm.ipk test-builds/webos'
-        assert uploads[0].publishers[0].transfers == [[sourceFiles: 'org.xbmc.kodi_20261216-abcd1234-master_arm.ipk*']]
+        assert uploads[0].publishers[0].transfers == [[sourceFiles: 'org.xbmc.kodi_20261216-abcd1234-master_arm.ipk*', flatten: true]]
+        assert uploads[0].failOnError
     }
 
     @Test

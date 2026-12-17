@@ -67,32 +67,6 @@ void compileKodi() {
   '''
 }
 
-/** Sends the files `uploadFile` names to the mirrors and has them moved into `folder`/`subDir`. */
-void upload(String uploadFile, String publishPattern, String folder, String subDir) {
-  echo "uploading ${uploadFile}.*"
-  echo "calling /usr/local/bin/jenkins-move-kodi.sh ${publishPattern} ${folder}/${subDir}"
-  sshPublisher(
-    publishers: [
-      sshPublisherDesc(
-        configName: 'mirrors-upload',
-        transfers: [
-          sshTransfer(
-            sourceFiles: "${uploadFile}*"
-          )
-        ]
-      ),
-      sshPublisherDesc(
-        configName: 'jenkins-move-kodi',
-        transfers: [
-          sshTransfer(
-            execCommand: "/usr/local/bin/jenkins-move-kodi.sh ${publishPattern} ${folder}/${subDir}"
-          )
-        ]
-      )
-    ]
-  )
-}
-
 /**
  * Rejects the keys of `given` that `validParams` doesn't list, naming the closest valid one.
  */

@@ -11,8 +11,7 @@ import groovy.transform.Field
 
 /*
  * `mac` platforms run STEPS with the signing credentials and have tests; the others run their single
- * `step`. `packages` are archived and uploaded, and `moved` is how the upload's command names them
- * on the mirror. `upload` is UPLOAD_RESULT's default.
+ * `step`. `packages` are archived and uploaded, and `moved` names them for the mirror's move script. `upload` is UPLOAD_RESULT's default.
  */
 @Field final Map PLATFORMS = [
   'osx64': [label: 'osx-x86_64', mac: true, arch: 'x86_64', upload: true, qualityGate: 4,
@@ -23,7 +22,7 @@ import groovy.transform.Field
                 sdks: ['Default', '26.0', '15.0', '14.2', '13.1']],
   'ios': [label: 'ios-aarch64', upload: true, qualityGate: 11,
           packages: 'tools/darwin/packaging/*ios/*-ios64.deb,tools/darwin/packaging/*ios/*-ios64.ipa',
-          moved: '*-ios64.{deb,ipa}', uploadTo: 'darwin/ios-arm64', symbols: 'tools/darwin/packaging/*ios/*_symbols.txz',
+          moved: '*-ios64.deb,*-ios64.ipa', uploadTo: 'darwin/ios-arm64', symbols: 'tools/darwin/packaging/*ios/*_symbols.txz',
           sdks: ['Default', '26.2', '18.0', '17.4', '17.2', '16.2', '14.4'],
           step: '''. $WORKSPACE/tools/buildsteps/ios/prepare-depends && \\
 . $WORKSPACE/tools/buildsteps/ios/configure-depends && \\
@@ -255,16 +254,6 @@ void recordWarnings(Map p) {
 
 /** Uploads the packages to the nightlies on a timer build, otherwise to the test builds. */
 void uploadPackages(String packages, String moved, String folder, String revision) {
-  String command
-  if (platformCommon.isNightly()) {
-    String nightly = "/var/www/downloads/nightlies/${folder}/${revision}"
-    command = """if [ -f "${nightly}" ]; then rm -f "${nightly}"; fi
-mkdir -p "${nightly}"
-mv upload/${moved} "${nightly}/\""""
-  } else {
-    command = "mv upload/${moved} /var/www/downloads/test-builds/${folder}/"
-  }
-  platformCommon.uploadToMirrors([
-    sshTransfer(sourceFiles: packages, remoteDirectory: 'upload', flatten: true, execTimeout: 120000, execCommand: command),
-  ])
+  boolean nightly = platformCommon.isNightly()
+  platformCommon.upload(packages, moved, nightly ? 'nightlies' : 'test-builds', nightly ? "${folder}/${revision}" : folder)
 }

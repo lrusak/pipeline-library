@@ -4,6 +4,7 @@ import com.lesfurets.jenkins.unit.declarative.ParametersDeclaration
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import static org.junit.jupiter.api.Assertions.assertThrows
 
 class BuildDarwinTest extends DeclarativePipelineTest {
     def script
@@ -207,10 +208,12 @@ class BuildDarwinTest extends DeclarativePipelineTest {
         script.call(platform: 'osx-arm64')
         assert archived == [[artifacts: 'tools/darwin/packaging/*osx/*arm64.dmg', allowEmptyArchive: false]]
         assert uploads.size() == 1
-        Map desc = uploads[0].publishers[0]
-        assert desc.configName == 'Mirrors'
-        assert desc.transfers[0].sourceFiles == 'tools/darwin/packaging/*osx/*arm64.dmg'
-        assert desc.transfers[0].execCommand == 'mv upload/*arm64.dmg /var/www/downloads/test-builds/osx/arm64/'
+        assert uploads[0].failOnError
+        assert uploads[0].publishers[0].configName == 'mirrors-upload'
+        assert uploads[0].publishers[0].transfers == [[sourceFiles: 'tools/darwin/packaging/*osx/*arm64.dmg', flatten: true]]
+        assert uploads[0].publishers[1].configName == 'jenkins-move-kodi'
+        assert uploads[0].publishers[1].transfers[0].execCommand ==
+            '/usr/local/bin/jenkins-move-kodi.sh *arm64.dmg test-builds/osx/arm64'
     }
 
     @Test
@@ -225,12 +228,11 @@ class BuildDarwinTest extends DeclarativePipelineTest {
     }
 
     @Test
-    void doesNotFailTheBuildWhenTheUploadKeepsFailing() {
+    void failsTheBuildWhenTheUploadKeepsFailing() {
         params.putAll([UPLOAD_RESULT: true, Revision: 'master'])
         uploadFailures = 99
-        script.call(platform: 'osx-arm64')
+        assertThrows(Exception) { script.call(platform: 'osx-arm64') }
         assert uploads.size() == 3
-        assert binding.getVariable('currentBuild').currentResult == 'SUCCESS'
     }
 
     @Test
@@ -238,10 +240,8 @@ class BuildDarwinTest extends DeclarativePipelineTest {
         params.putAll([UPLOAD_RESULT: true, Revision: 'master'])
         binding.getVariable('env').UPSTREAM_BUILD_CAUSE = 'TIMERTRIGGER'
         script.call(platform: 'osx64')
-        assert uploads[0].publishers[0].transfers[0].execCommand ==
-            '''if [ -f "/var/www/downloads/nightlies/osx/x86_64/master" ]; then rm -f "/var/www/downloads/nightlies/osx/x86_64/master"; fi
-mkdir -p "/var/www/downloads/nightlies/osx/x86_64/master"
-mv upload/*x86_64.dmg "/var/www/downloads/nightlies/osx/x86_64/master/"'''
+        assert uploads[0].publishers[1].transfers[0].execCommand ==
+            '/usr/local/bin/jenkins-move-kodi.sh *x86_64.dmg nightlies/osx/x86_64/master'
     }
 
     @Test
@@ -312,8 +312,8 @@ mv upload/*x86_64.dmg "/var/www/downloads/nightlies/osx/x86_64/master/"'''
         assert archived == [
             [artifacts: 'tools/darwin/packaging/*ios/*-ios64.deb,tools/darwin/packaging/*ios/*-ios64.ipa', allowEmptyArchive: false],
             [artifacts: 'tools/darwin/packaging/*ios/*_symbols.txz', allowEmptyArchive: true, followSymlinks: false]]
-        assert uploads[0].publishers[0].transfers[0].execCommand ==
-            'mv upload/*-ios64.{deb,ipa} /var/www/downloads/test-builds/darwin/ios-arm64/'
+        assert uploads[0].publishers[1].transfers[0].execCommand ==
+            '/usr/local/bin/jenkins-move-kodi.sh *-ios64.deb,*-ios64.ipa test-builds/darwin/ios-arm64'
         assert issues[0].filters == ['exclude:-Wshorten-64-to-32', 'include:xbmc/.*']
         assert issues[0].qualityGates == [[threshold: 11, type: 'TOTAL', criticality: 'FAILURE']]
     }

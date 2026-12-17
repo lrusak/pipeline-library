@@ -130,7 +130,7 @@ def call(Map config = [:]) {
                 when { expression { return uploadArtifact } }
                 steps {
                     script {
-                        kodiCommon.upload(env.uploadFile, publishPattern, uploadFolder, uploadSubDir)
+                        platformCommon.upload("${env.uploadFile}*", publishPattern, uploadFolder, uploadSubDir)
                     }
                 }
             }

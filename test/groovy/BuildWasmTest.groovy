@@ -165,7 +165,8 @@ class BuildWasmTest extends DeclarativePipelineTest {
         script.call()
         assert uploads[0].publishers[1].transfers[0].execCommand ==
             '/usr/local/bin/jenkins-move-kodi.sh kodi-20261216-abcd1234-master-wasm.tar.gz test-builds/wasm'
-        assert uploads[0].publishers[0].transfers == [[sourceFiles: 'kodi-20261216-abcd1234-master-wasm*']]
+        assert uploads[0].publishers[0].transfers == [[sourceFiles: 'kodi-20261216-abcd1234-master-wasm*', flatten: true]]
+        assert uploads[0].failOnError
     }
 
     @Test

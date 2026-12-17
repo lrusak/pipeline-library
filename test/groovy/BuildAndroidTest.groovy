@@ -207,7 +207,8 @@ class BuildAndroidTest extends DeclarativePipelineTest {
         script.call(arch: 'arm64')
         assert uploads[0].publishers[1].transfers[0].execCommand ==
             '/usr/local/bin/jenkins-move-kodi.sh kodi-20261216-abcd1234-master-arm64-v8a.apk,kodi-20261216-abcd1234-master-arm64-v8a.aab test-builds/android/arm64-v8a'
-        assert uploads[0].publishers[0].transfers == [[sourceFiles: 'kodi-20261216-abcd1234-master-arm64-v8a*']]
+        assert uploads[0].publishers[0].transfers == [[sourceFiles: 'kodi-20261216-abcd1234-master-arm64-v8a*', flatten: true]]
+        assert uploads[0].failOnError
     }
 
     @Test

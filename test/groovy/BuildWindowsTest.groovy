@@ -4,6 +4,7 @@ import com.lesfurets.jenkins.unit.declarative.ParametersDeclaration
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import static org.junit.jupiter.api.Assertions.assertThrows
 
 class BuildWindowsTest extends DeclarativePipelineTest {
     def script
@@ -184,12 +185,12 @@ class BuildWindowsTest extends DeclarativePipelineTest {
             [artifacts: 'project/Win32BuildSetup/*Setup-*-x64.exe', allowEmptyArchive: false]]
         assert junit == [[testResults: 'kodi-build.x64/gtestresults.xml', checksName: 'Tests']]
         assert badges == [['C:/ws/cmake/addons/.success', 'C:/ws/cmake/addons/.failure']]
-        Map desc = uploads[0].publishers[0]
-        assert desc.configName == 'Mirrors'
-        assert !desc.verbose
-        assert desc.transfers == [[sourceFiles: 'project/Win32BuildSetup/*Setup-*', removePrefix: 'project/Win32BuildSetup',
-            remoteDirectory: 'upload', flatten: false, execTimeout: 120000,
-            execCommand: 'mv upload/*Setup-*-x64.* /var/www/downloads/test-builds/windows/win64/']]
+        assert uploads[0].failOnError
+        assert uploads[0].publishers[0].configName == 'mirrors-upload'
+        assert uploads[0].publishers[0].transfers == [[sourceFiles: 'project/Win32BuildSetup/*Setup-*', flatten: true]]
+        assert uploads[0].publishers[1].configName == 'jenkins-move-kodi'
+        assert uploads[0].publishers[1].transfers[0].execCommand ==
+            '/usr/local/bin/jenkins-move-kodi.sh *Setup-*-x64.* test-builds/windows/win64'
     }
 
     @Test
@@ -197,10 +198,8 @@ class BuildWindowsTest extends DeclarativePipelineTest {
         params.putAll([UPLOAD_RESULT: true, Revision: 'master'])
         binding.getVariable('env').BUILD_CAUSE = 'TIMERTRIGGER'
         script.call(platform: 'win32')
-        assert uploads[0].publishers[0].transfers[0].execCommand ==
-            '''if [ -f "/var/www/downloads/nightlies/windows/win32/master" ]; then rm -f "/var/www/downloads/nightlies/windows/win32/master"; fi
-mkdir -p "/var/www/downloads/nightlies/windows/win32/master"
-mv upload/*Setup-*-x86.exe "/var/www/downloads/nightlies/windows/win32/master/"'''
+        assert uploads[0].publishers[1].transfers[0].execCommand ==
+            '/usr/local/bin/jenkins-move-kodi.sh *Setup-*-x86.exe nightlies/windows/win32/master'
     }
 
     @Test
@@ -216,12 +215,11 @@ mv upload/*Setup-*-x86.exe "/var/www/downloads/nightlies/windows/win32/master/"'
     }
 
     @Test
-    void doesNotFailTheBuildWhenTheUploadKeepsFailing() {
+    void failsTheBuildWhenTheUploadKeepsFailing() {
         params.putAll([UPLOAD_RESULT: true, Revision: 'master'])
         uploadFailures = 99
-        script.call(platform: 'win32')
+        assertThrows(Exception) { script.call(platform: 'win32') }
         assert uploads.size() == 3
-        assert binding.getVariable('currentBuild').currentResult == 'SUCCESS'
     }
 
     @Test
@@ -296,26 +294,18 @@ mv upload/*Setup-*-x86.exe "/var/www/downloads/nightlies/windows/win32/master/"'
     void uploadsEachUWPPackage() {
         params.putAll([UPLOAD_RESULT: true, Revision: 'master'])
         script.call(platform: 'x64-uwp')
-        Map desc = uploads[0].publishers[0]
-        assert !desc.verbose
-        assert desc.transfers*.sourceFiles == ['project/UWPBuildSetup/*-x64.msix', 'project/UWPBuildSetup/*-x64.appxsym',
-            'project/UWPBuildSetup/*-x64.appx', 'project/UWPBuildSetup/*-x64.cer']
-        assert desc.transfers*.removePrefix.every { it == 'project/UWPBuildSetup' }
-        assert desc.transfers*.execCommand == [
-            'mv upload/*-x64.msix /var/www/downloads/test-builds/windows/uwp64/',
-            'mv upload/*-x64.appxsym /var/www/downloads/test-builds/windows/uwp64/',
-            'mv upload/*-x64.appx /var/www/downloads/test-builds/windows/uwp64/ || /bin/true',
-            'mv upload/*-x64.cer /var/www/downloads/test-builds/windows/uwp64/']
+        assert uploads.size() == 1
+        assert uploads[0].publishers[0].transfers == [[sourceFiles: 'project/UWPBuildSetup/*-x64.msix,' +
+            'project/UWPBuildSetup/*-x64.appxsym,project/UWPBuildSetup/*-x64.appx,project/UWPBuildSetup/*-x64.cer',
+            flatten: true]]
+        assert uploads[0].publishers[1].transfers[0].execCommand ==
+            '/usr/local/bin/jenkins-move-kodi.sh *-x64.msix,*-x64.appxsym,*-x64.appx,*-x64.cer test-builds/windows/uwp64'
 
         uploads.clear()
         binding.getVariable('env').UPSTREAM_BUILD_CAUSE = 'TIMERTRIGGER'
         script.call(platform: 'x64-uwp')
-        List commands = uploads[0].publishers[0].transfers*.execCommand
-        assert commands*.readLines()*.last() == [
-            'mv upload/*-x64.msix "/var/www/downloads/nightlies/windows/uwp64/master/"',
-            'mv upload/*-x64.appxsym "/var/www/downloads/nightlies/windows/uwp64/master/"',
-            'mv upload/*-x64.appx "/var/www/downloads/nightlies/windows/uwp64/master/" || /bin/true',
-            'mv upload/*-x64.cer "/var/www/downloads/nightlies/windows/uwp64/master/" || /bin/true']
+        assert uploads[0].publishers[1].transfers[0].execCommand ==
+            '/usr/local/bin/jenkins-move-kodi.sh *-x64.msix,*-x64.appxsym,*-x64.appx,*-x64.cer nightlies/windows/uwp64/master'
     }
 
     @Test
