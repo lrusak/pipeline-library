@@ -224,12 +224,28 @@ def call(Map config) {
             runStage(p, dir, upload, 'Tests')
           }
         }
+        post {
+          always {
+            script {
+              platformCommon.publishTests('gtestresults.xml')
+            }
+          }
+        }
+      }
+      stage('Upload') {
+        // The freestyle jobs' upload skipped failed builds
+        when { expression { return upload && currentBuild.currentResult in ['SUCCESS', 'UNSTABLE'] } }
+        steps {
+          script {
+            uploadPackages(p.packages, p.moved, p.uploadTo, revision)
+          }
+        }
       }
     }
     post {
       always {
         script {
-          publishResults(p, revision, upload)
+          publishResults(p)
         }
       }
     }
@@ -259,9 +275,11 @@ void runStage(Map p, String dir, boolean upload, String stage) {
   }
 }
 
-/** The freestyle jobs' publishers: the tests, the packages, the addon badge, the upload and the warnings. */
-void publishResults(Map p, String revision, boolean upload) {
-  platformCommon.publishTests('gtestresults.xml')
+/** The freestyle jobs' publishers: the packages, the addon badge, the warnings and, without a Tests stage, the test results. */
+void publishResults(Map p) {
+  if (!p.mac) {
+    platformCommon.publishTests('gtestresults.xml')
+  }
   boolean built = currentBuild.currentResult in ['SUCCESS', 'UNSTABLE']
   // A missing package fails a build that hasn't already failed
   archiveArtifacts artifacts: p.packages, allowEmptyArchive: !built
@@ -269,11 +287,8 @@ void publishResults(Map p, String revision, boolean upload) {
     archiveArtifacts artifacts: p.symbols, allowEmptyArchive: true, followSymlinks: false
   }
   platformCommon.addonStatusBadge("${env.WORKSPACE}/cmake/addons/.success", "${env.WORKSPACE}/cmake/addons/.failure")
-  // The freestyle jobs' upload and warnings recorder skip failed builds
+  // The freestyle jobs' warnings recorder skipped failed builds
   if (built) {
-    if (upload) {
-      uploadPackages(p.packages, p.moved, p.uploadTo, revision)
-    }
     recordWarnings(p)
   }
 }

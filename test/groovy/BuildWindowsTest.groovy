@@ -121,13 +121,14 @@ class BuildWindowsTest extends DeclarativePipelineTest {
 
     @Test
     void runsTheStagesInTheUnifiedOrderAndSkipsWhatIsNotAskedFor() {
+        params.UPLOAD_RESULT = false
         script.call(platform: 'x64')
         assert stagesRun == ['Checkout', 'Prepare', 'Depends', 'Build']
         assert buildsteps() == ['prepare-env', 'download-dependencies', 'download-msys2', 'make-mingwlibs', 'BuildSetup']
         stagesRun.clear()
-        params.putAll([BUILD_BINARY_ADDONS: true, RUN_TESTS: true])
+        params.putAll([BUILD_BINARY_ADDONS: true, RUN_TESTS: true, UPLOAD_RESULT: true])
         script.call(platform: 'x64')
-        assert stagesRun == ['Checkout', 'Prepare', 'Depends', 'Binary addons', 'Build', 'Tests']
+        assert stagesRun == ['Checkout', 'Prepare', 'Depends', 'Binary addons', 'Build', 'Tests', 'Upload']
     }
 
     @Test
@@ -194,7 +195,7 @@ class BuildWindowsTest extends DeclarativePipelineTest {
     @Test
     void publishesTheTestsAndUploadsTheInstaller() {
         existing << 'kodi-build.x64/gtestresults.xml'
-        params.putAll([UPLOAD_RESULT: true, Revision: 'master'])
+        params.putAll([UPLOAD_RESULT: true, Revision: 'master', RUN_TESTS: true])
         script.call(platform: 'x64')
         assert archived == [[artifacts: 'kodi-build.x64/gtestresults.xml', allowEmptyArchive: true],
             [artifacts: 'project/Win32BuildSetup/*Setup-*-x64.exe', allowEmptyArchive: false]]
@@ -241,6 +242,7 @@ class BuildWindowsTest extends DeclarativePipelineTest {
     void doesNotUploadWhenTheTestsFail() {
         existing << 'kodi-build.x64/gtestresults.xml'
         testsFail = true
+        params.RUN_TESTS = true
         script.call(platform: 'x64')
         assert junit.size() == 1
         assert binding.getVariable('currentBuild').result == 'FAILURE'
@@ -335,7 +337,7 @@ class BuildWindowsTest extends DeclarativePipelineTest {
     @Test
     void allowsAMissingInstallerOnlyInAFailedBuild() {
         binding.getVariable('currentBuild').currentResult = 'FAILURE'
-        script.publishResults(script.PLATFORMS.win32, 'master', true)
+        script.publishResults(script.PLATFORMS.win32)
         assert archived == [[artifacts: 'project/Win32BuildSetup/*Setup-*-x86.exe', allowEmptyArchive: true]]
         assert badges.size() == 1
         assert uploads.isEmpty()

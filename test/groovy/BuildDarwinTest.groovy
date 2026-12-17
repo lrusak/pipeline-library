@@ -131,13 +131,14 @@ class BuildDarwinTest extends DeclarativePipelineTest {
 
     @Test
     void runsTheStagesInTheUnifiedOrderAndSkipsTheTestsWhenNotAsked() {
+        params.UPLOAD_RESULT = false
         script.call(platform: 'osx64')
         assert stagesRun == ['Checkout', 'Prepare', 'Depends', 'Build', 'Package']
         assert !scripts.any { it.contains('run-tests') }
         stagesRun.clear()
-        params.RUN_TESTS = true
+        params.putAll([RUN_TESTS: true, UPLOAD_RESULT: true])
         script.call(platform: 'osx64')
-        assert stagesRun == ['Checkout', 'Prepare', 'Depends', 'Build', 'Package', 'Tests']
+        assert stagesRun == ['Checkout', 'Prepare', 'Depends', 'Build', 'Package', 'Tests', 'Upload']
     }
 
     @Test
@@ -262,6 +263,7 @@ class BuildDarwinTest extends DeclarativePipelineTest {
     void failsTheBuildAndDoesNotUploadWhenATestFailed() {
         testResults = true
         failures = 1
+        params.RUN_TESTS = true
         script.call(platform: 'osx64')
         assert binding.getVariable('currentBuild').result == 'FAILURE'
         assert uploads.isEmpty()
@@ -270,7 +272,7 @@ class BuildDarwinTest extends DeclarativePipelineTest {
 
     @Test
     void keepsTheDmgInsteadOfUploadingIt() {
-        params.UPLOAD_RESULT = false
+        params.putAll([UPLOAD_RESULT: false, RUN_TESTS: true])
         testResults = true
         script.call(platform: 'osx64')
         assert uploads.isEmpty()
@@ -302,7 +304,7 @@ class BuildDarwinTest extends DeclarativePipelineTest {
     @Test
     void neitherUploadsNorGatesAFailedBuild() {
         binding.getVariable('currentBuild').currentResult = 'FAILURE'
-        script.publishResults(script.PLATFORMS.osx64, 'master', true)
+        script.publishResults(script.PLATFORMS.osx64)
         assert uploads.isEmpty()
         assert issues.isEmpty()
         assert badges.size() == 1
@@ -317,7 +319,7 @@ class BuildDarwinTest extends DeclarativePipelineTest {
         script.call(platform: 'ios')
         assert buildsteps() == ['prepare-depends', 'configure-depends', 'make-depends', 'prepare-xbmc', 'configure-xbmc',
             'make-xbmc', 'package']
-        assert stagesRun == ['Checkout', 'Prepare', 'Depends', 'Build', 'Package']
+        assert stagesRun == ['Checkout', 'Prepare', 'Depends', 'Build', 'Package', 'Upload']
         assert credentials.isEmpty()
         assert nodes() == ['ios-aarch64']
         assert definitions.find { it.name == 'RUN_TESTS' }.defaultValue == false
@@ -348,7 +350,7 @@ class BuildDarwinTest extends DeclarativePipelineTest {
     @Test
     void allowsAMissingDmgOnlyInAFailedBuild() {
         binding.getVariable('currentBuild').currentResult = 'FAILURE'
-        script.publishResults(script.PLATFORMS.osx64, 'master', false)
+        script.publishResults(script.PLATFORMS.osx64)
         assert archived == [[artifacts: 'tools/darwin/packaging/*osx/*x86_64.dmg', allowEmptyArchive: true]]
     }
 

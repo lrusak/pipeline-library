@@ -152,29 +152,43 @@ def call(Map config) {
             runStage(p, dir, [TESTS_STEP])
           }
         }
+        post {
+          always {
+            script {
+              platformCommon.publishTests("${p.tests}/gtestresults.xml")
+            }
+          }
+        }
+      }
+      stage('Upload') {
+        // As the freestyle jobs' upload, skipped once the build or its tests have failed
+        when { expression { return upload && currentBuild.currentResult in ['SUCCESS', 'UNSTABLE'] } }
+        steps {
+          script {
+            uploadPackages(p, revision)
+          }
+        }
       }
     }
     post {
       always {
         script {
-          publishResults(p, revision, upload)
+          publishResults(p)
         }
       }
     }
   }
 }
 
-/** The freestyle jobs' publishers: the tests, the packages, the addon badge and the upload. */
-void publishResults(Map p, String revision, boolean upload) {
-  platformCommon.publishTests(p.tests ? "${p.tests}/gtestresults.xml" : 'gtestresults.xml')
+/** The freestyle jobs' publishers: the packages, the addon badge and, without a Tests stage, the test results. */
+void publishResults(Map p) {
+  if (!p.tests) {
+    platformCommon.publishTests('gtestresults.xml')
+  }
   boolean built = currentBuild.currentResult in ['SUCCESS', 'UNSTABLE']
   // A missing package fails a build that hasn't already failed
   archiveArtifacts artifacts: p.packages, allowEmptyArchive: !built
   platformCommon.addonStatusBadge("${env.WORKSPACE}/cmake/addons/.success", "${env.WORKSPACE}/cmake/addons/.failure")
-  // As the freestyle jobs' upload, skipped once the build or its tests have failed
-  if (upload && currentBuild.currentResult in ['SUCCESS', 'UNSTABLE']) {
-    uploadPackages(p, revision)
-  }
 }
 
 /** Runs batch steps with the temporary folders and limits the freestyle jobs set. */
