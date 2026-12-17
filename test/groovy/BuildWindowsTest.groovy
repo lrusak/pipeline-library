@@ -10,6 +10,7 @@ class BuildWindowsTest extends DeclarativePipelineTest {
     def script
     Map params = [:]
     List scripts = []
+    List stagesRun = []
     List checkouts = []
     List retries = []
     List workspaces = []
@@ -31,6 +32,7 @@ class BuildWindowsTest extends DeclarativePipelineTest {
     @BeforeEach
     void setUp() {
         super.setUp()
+        helper.registerAllowedMethod('stage', [String, Closure]) { String n, Closure c -> stagesRun << n; c() }
         TrackedBuild.install(binding)
         common = loadScript('vars/platformCommon.groovy')
         common.metaClass.addonStatusBadge = { String ok, String failed -> badges << [ok, failed] }
@@ -104,6 +106,7 @@ class BuildWindowsTest extends DeclarativePipelineTest {
 
     @Test
     void runsTheFreestyleJobsSteps() {
+        params.putAll([BUILD_BINARY_ADDONS: true, RUN_TESTS: true])
         script.call(platform: 'x64')
         assert buildsteps() == ['prepare-env', 'download-dependencies', 'download-msys2', 'make-mingwlibs', 'make-addons',
             'BuildSetup', 'run-tests']
@@ -113,7 +116,18 @@ class BuildWindowsTest extends DeclarativePipelineTest {
         assert nodes() == ['win64 && upload']
         assert environments == [['MAXTHREADS=24', 'TEMP=C:/ws/project/BuildDependencies/scripts/tmp',
             'TMP=C:/ws/project/BuildDependencies/scripts/tmp', 'TMPDIR=C:/ws/project/BuildDependencies/scripts/tmp',
-            '_MSPDBSRV_ENDPOINT_=jenkins-WIN-64-pipeline-7', 'USE_LESSMSI=YES']]
+            '_MSPDBSRV_ENDPOINT_=jenkins-WIN-64-pipeline-7', 'USE_LESSMSI=YES']] * 5
+    }
+
+    @Test
+    void runsTheStagesInTheUnifiedOrderAndSkipsWhatIsNotAskedFor() {
+        script.call(platform: 'x64')
+        assert stagesRun == ['Checkout', 'Prepare', 'Depends', 'Build']
+        assert buildsteps() == ['prepare-env', 'download-dependencies', 'download-msys2', 'make-mingwlibs', 'BuildSetup']
+        stagesRun.clear()
+        params.putAll([BUILD_BINARY_ADDONS: true, RUN_TESTS: true])
+        script.call(platform: 'x64')
+        assert stagesRun == ['Checkout', 'Prepare', 'Depends', 'Binary addons', 'Build', 'Tests']
     }
 
     @Test
@@ -129,6 +143,7 @@ class BuildWindowsTest extends DeclarativePipelineTest {
     @Test
     void runsMakeDependsWhereTheTreeHasIt() {
         existing << 'tools/buildsteps/windows/x64/make-depends.bat'
+        params.putAll([BUILD_BINARY_ADDONS: true, RUN_TESTS: true])
         script.call(platform: 'x64')
         assert buildsteps()[0..3] == ['prepare-env', 'make-depends', 'download-dependencies', 'download-msys2']
 
@@ -255,7 +270,7 @@ class BuildWindowsTest extends DeclarativePipelineTest {
 
     @Test
     void buildsARM64WithoutTestsOrMingwlibs() {
-        params.putAll([GITHUB_REPO: 'xbmc', Revision: 'Omega'])
+        params.putAll([GITHUB_REPO: 'xbmc', Revision: 'Omega', BUILD_BINARY_ADDONS: true, RUN_TESTS: true])
         script.call(platform: 'arm64')
         assert buildsteps() == ['prepare-env', 'download-dependencies', 'download-msys2', 'make-addons', 'BuildSetup']
         assert nodes() == ['winarm64']
@@ -268,11 +283,12 @@ class BuildWindowsTest extends DeclarativePipelineTest {
 
     @Test
     void buildsUWPAsItsFreestyleJobDoes() {
+        params.putAll([BUILD_BINARY_ADDONS: true, RUN_TESTS: true])
         script.call(platform: 'x64-uwp')
         assert buildsteps() == ['prepare-env', 'download-dependencies', 'download-msys2', 'make-mingwlibs', 'make-addons',
             'BuildSetup']
         assert scripts[3].contains('make-mingwlibs.bat noprompt clean sh\n)\n')
-        assert scripts[4].contains('IF "%ADDONS%" == "*" (\n    %WORKSPACE%\\tools\\buildsteps\\windows\\x64-uwp\\make-addons.bat\n')
+        assert scripts[4].contains('IF "%ADDONS%" == "*" (\n  %WORKSPACE%\\tools\\buildsteps\\windows\\x64-uwp\\make-addons.bat\n')
         assert nodes() == ['winUWP && upload']
         assert workspaces == ['']
         Map addons = definitions.find { it.name == 'ADDONS' }

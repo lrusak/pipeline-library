@@ -46,13 +46,11 @@ import groovy.transform.Field
   'noclean': 'if "%BUILD_BRANCH%" == "Omega" (\n@DIR@\\make-mingwlibs.bat noprompt noclean sh\n)',
   'clean': 'if "%BUILD_BRANCH%" == "Omega" (\n@DIR@\\make-mingwlibs.bat noprompt clean sh\n)\n',
 ]
-@Field final String ADDONS_STEP = 'IF "%BUILD_BINARY_ADDONS%" == "true" (\n  @DIR@\\make-addons.bat "%ADDONS%"\n)'
-@Field final String UWP_ADDONS_STEP = '''IF "%BUILD_BINARY_ADDONS%" == "true" (
-  IF "%ADDONS%" == "*" (
-    @DIR@\\make-addons.bat
-  ) ELSE (
-    @DIR@\\make-addons.bat "%ADDONS%"
-  )
+@Field final String ADDONS_STEP = '@DIR@\\make-addons.bat "%ADDONS%"'
+@Field final String UWP_ADDONS_STEP = '''IF "%ADDONS%" == "*" (
+  @DIR@\\make-addons.bat
+) ELSE (
+  @DIR@\\make-addons.bat "%ADDONS%"
 )'''
 @Field final String BUILD_SETUP = '''set ghprbPullTitle=
 set ghprbPullDescription=
@@ -61,7 +59,7 @@ set ghprbCommentBody=
 set ghprbActualCommitDescription=
 set ghprbPullLink=
 @DIR@\\BuildSetup.bat nobinaryaddons noclean noprompt sh'''
-@Field final String TESTS_STEP = 'IF "%RUN_TESTS%" == "true" (\n  @DIR@\\run-tests.bat\n)'
+@Field final String TESTS_STEP = '@DIR@\\run-tests.bat'
 
 def call(Map config) {
   String dir = config.platform
@@ -78,7 +76,6 @@ def call(Map config) {
   String suffix = platformCommon.workspaceSuffix(repo, revision, env.ghprbGhRepository, env.ghprbTargetBranch)
   // The node's default workspace is workspace/<job>; asking for it again gives <job>@2
   String workspace = suffix ? "workspace/${env.JOB_BASE_NAME}${suffix}" : ''
-  String path = "%WORKSPACE%\\tools\\buildsteps\\windows\\${dir}"
   String agentLabel = upload ? "${p.label} && upload" : p.label
   String addons = p.uwp ? '*' : '^peripheral\\.joystick$'
   String addonsHelp = p.uwp ?
@@ -119,16 +116,40 @@ def call(Map config) {
           }
         }
       }
+      stage('Prepare') {
+        steps {
+          script {
+            runStage(p, dir, [PREPARE])
+          }
+        }
+      }
+      stage('Depends') {
+        steps {
+          script {
+            runStage(p, dir, dependsSteps(p, fileExists("tools/buildsteps/windows/${dir}/make-depends.bat")))
+          }
+        }
+      }
+      stage('Binary addons') {
+        when { expression { return params.BUILD_BINARY_ADDONS } }
+        steps {
+          script {
+            runStage(p, dir, [p.uwp ? UWP_ADDONS_STEP : ADDONS_STEP])
+          }
+        }
+      }
       stage('Build') {
         steps {
           script {
-            String tmp = "${env.WORKSPACE}/project/BuildDependencies/scripts/tmp"
-            withEnv(['MAXTHREADS=24', "TEMP=${tmp}", "TMP=${tmp}", "TMPDIR=${tmp}", "_MSPDBSRV_ENDPOINT_=${env.BUILD_TAG}",
-                     'USE_LESSMSI=YES']) {
-              for (String step : buildSteps(p, fileExists("tools/buildsteps/windows/${dir}/make-depends.bat"))) {
-                bat step.replace('@DIR@', path)
-              }
-            }
+            runStage(p, dir, [BUILD_SETUP])
+          }
+        }
+      }
+      stage('Tests') {
+        when { expression { return p.tests && params.RUN_TESTS } }
+        steps {
+          script {
+            runStage(p, dir, [TESTS_STEP])
           }
         }
       }
@@ -156,10 +177,22 @@ void publishResults(Map p, String revision, boolean upload) {
   }
 }
 
-/** The batch steps the platform's freestyle job runs, with or without a make-depends.bat. */
+/** Runs batch steps with the temporary folders and limits the freestyle jobs set. */
+void runStage(Map p, String dir, List steps) {
+  String path = "%WORKSPACE%\\tools\\buildsteps\\windows\\${dir}"
+  String tmp = "${env.WORKSPACE}/project/BuildDependencies/scripts/tmp"
+  withEnv(['MAXTHREADS=24', "TEMP=${tmp}", "TMP=${tmp}", "TMPDIR=${tmp}", "_MSPDBSRV_ENDPOINT_=${env.BUILD_TAG}",
+           'USE_LESSMSI=YES']) {
+    for (String step : steps) {
+      bat step.replace('@DIR@', path)
+    }
+  }
+}
+
+/** The dependency steps of the platform's freestyle job, with or without a make-depends.bat. */
 @NonCPS
-List buildSteps(Map p, boolean makeDepends) {
-  List list = [PREPARE]
+List dependsSteps(Map p, boolean makeDepends) {
+  List list = []
   if (makeDepends) {
     list.add(MAKE_DEPENDS)
   }
@@ -168,11 +201,6 @@ List buildSteps(Map p, boolean makeDepends) {
     if (p.mingwlibs) {
       list.add(MINGWLIBS[p.mingwlibs])
     }
-  }
-  list.add(p.uwp ? UWP_ADDONS_STEP : ADDONS_STEP)
-  list.add(BUILD_SETUP)
-  if (p.tests) {
-    list.add(TESTS_STEP)
   }
   return list
 }
