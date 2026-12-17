@@ -162,6 +162,7 @@ void publishResults(def qualityGateThreshold) {
   if (params.BUILD_BINARY_ADDONS) {
     buildKodi.addonStatusBadge(env.WORKSPACE + '/cmake/addons/.success', env.WORKSPACE + '/cmake/addons/.failure')
   }
-  recordIssues filters: [includeFile('xbmc/.*'), excludeFile('tools/depends/.*')], qualityGates: [[threshold: qualityGateThreshold, type: 'TOTAL', unstable: false]], tools: [clang()]
+  recordIssues tools: [clang()], filters: [includeFile('xbmc/.*')],
+      qualityGates: [[threshold: qualityGateThreshold, type: 'TOTAL', criticality: 'FAILURE']]
   addEmbeddableBadgeConfiguration(id: '$BUILD_TAG')
 }
