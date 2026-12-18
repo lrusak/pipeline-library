@@ -5,7 +5,7 @@
  */
 def call()
 {
-	final String IMAGE = 'kodi/jenkins/android-build:latest'
+	final String IMAGE = 'kodi/jenkins/android-build:2026-12-18-jdk17'
 	final String SDK_PATH = '/home/jenkins/android-tools/android-sdk-linux'
 	final String SIGNING_DIR = '/home/jenkins/android-tools/signing'
 
