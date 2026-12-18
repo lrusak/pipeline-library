@@ -6,7 +6,6 @@
 def call()
 {
 	final String IMAGE = 'kodi/jenkins/kore-build:latest'
-	final String SDK_PATH = '/home/jenkins/android-tools/android-sdk-linux'
 	final String SIGNING_DIR = '/home/jenkins/android-tools/signing'
 
 	properties([
@@ -31,7 +30,7 @@ def call()
 			def mounts = pullRequest ? '' : " -v ${SIGNING_DIR}:${SIGNING_DIR}:ro"
 			docker.image(IMAGE).inside("--init --userns=keep-id${mounts}")
 			{
-				withEnv(["ANDROID_HOME=${SDK_PATH}", "GRADLE_USER_HOME=${pwd()}/.gradle"])
+				withEnv(["GRADLE_USER_HOME=${pwd()}/.gradle"])
 				{
 					stage('build')
 					{

@@ -82,9 +82,9 @@ class BuildKoreTest extends BasePipelineTest {
     }
 
     @Test
-    void usesTheSdkAndKeepsGradleInTheWorkspace() {
+    void keepsGradleInTheWorkspace() {
         script.call()
-        assert envs == [['ANDROID_HOME=/home/jenkins/android-tools/android-sdk-linux', 'GRADLE_USER_HOME=/ws/.gradle']]
+        assert envs == [['GRADLE_USER_HOME=/ws/.gradle']]
     }
 
     @Test
