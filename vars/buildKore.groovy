@@ -1,11 +1,11 @@
 /**
- * Builds the Kore Android remote in the Android build container. Pull requests are built unsigned and are not
+ * Builds the Kore Android remote in the Kore build container. Pull requests are built unsigned and are not
  * uploaded. Other builds are signed and go to the mirrors: tags to the releases, timer builds to the nightlies and
  * everything else to the test builds.
  */
 def call()
 {
-	final String IMAGE = 'kodi/jenkins/android-build:2026-12-18-jdk17'
+	final String IMAGE = 'kodi/jenkins/kore-build:latest'
 	final String SDK_PATH = '/home/jenkins/android-tools/android-sdk-linux'
 	final String SIGNING_DIR = '/home/jenkins/android-tools/signing'
 
