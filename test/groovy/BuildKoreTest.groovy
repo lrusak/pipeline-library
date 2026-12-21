@@ -9,6 +9,7 @@ class BuildKoreTest extends BasePipelineTest {
     List transfers
     List credentials
     List envs
+    List workspaces
     def triggers
     boolean timer
 
@@ -20,6 +21,7 @@ class BuildKoreTest extends BasePipelineTest {
         transfers = []
         credentials = []
         envs = []
+        workspaces = []
         triggers = null
         timer = false
         binding.setVariable('scm', [:])
@@ -31,7 +33,7 @@ class BuildKoreTest extends BasePipelineTest {
         helper.registerAllowedMethod('pipelineTriggers', [List]) { t -> triggers = t }
         helper.registerAllowedMethod('pipelineTriggers', [Object]) { t -> triggers = t }
         helper.registerAllowedMethod('node', [String, Closure]) { String l, Closure c -> c() }
-        helper.registerAllowedMethod('ws', [String, Closure]) { String d, Closure c -> c() }
+        helper.registerAllowedMethod('ws', [String, Closure]) { String d, Closure c -> workspaces << d; c() }
         helper.registerAllowedMethod('withEnv', [List, Closure]) { List e, Closure c -> envs << e; c() }
         helper.registerAllowedMethod('checkout', [Object]) { o -> [:] }
         helper.registerAllowedMethod('pwd', []) { '/ws' }
@@ -49,7 +51,7 @@ class BuildKoreTest extends BasePipelineTest {
     void buildsPullRequestsUnsigned() {
         binding.getVariable('env').putAll([BRANCH_NAME: 'PR-12', CHANGE_ID: '12'])
         script.call()
-        assert shells == ['bash gradlew assembleRelease']
+        assert shells == ['git fetch --tags --force origin', 'bash gradlew assembleRelease']
         assert credentials.isEmpty()
         assert mounts.every { !it.contains('signing') }
         assert transfers.isEmpty()
@@ -85,6 +87,28 @@ class BuildKoreTest extends BasePipelineTest {
     void keepsGradleInTheWorkspace() {
         script.call()
         assert envs == [['GRADLE_USER_HOME=/ws/.gradle']]
+    }
+
+    @Test
+    void keepsPullRequestsOutOfTheSignedWorkspace() {
+        script.call()
+        binding.getVariable('env').putAll([BRANCH_NAME: 'PR-12', CHANGE_ID: '12'])
+        script.call()
+        assert workspaces == ['workspace/kore', 'workspace/kore-pr']
+    }
+
+    @Test
+    void fetchesTagsAfterTheCheckout() {
+        script.call()
+        assert shells.first() == 'git fetch --tags --force origin'
+    }
+
+    @Test
+    void keepsSlashesOutOfTheApkName() {
+        binding.getVariable('env').putAll([BRANCH_NAME: 'feature/play back'])
+        script.call()
+        assert transfers[0].sourceFiles == 'kore-20261212-0123abc-feature-play-back.apk'
+        assert shells.contains("mv app/build/outputs/apk/release/app-release.apk 'kore-20261212-0123abc-feature-play-back.apk'")
     }
 
     @Test

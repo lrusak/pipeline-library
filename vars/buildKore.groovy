@@ -20,11 +20,15 @@ def call()
 
 	node('docker-android || docker-linux')
 	{
-		ws('workspace/kore')
+		// A pull request runs its own Gradle scripts, so it gets a workspace, and GRADLE_USER_HOME in it, apart
+		// from the signed builds.
+		ws(pullRequest ? 'workspace/kore-pr' : 'workspace/kore')
 		{
 			stage('checkout')
 			{
 				checkout(scm)
+				// Kore's version name is git describe --tags, and the multibranch checkout fetches no tags.
+				sh 'git fetch --tags --force origin'
 			}
 
 			def mounts = pullRequest ? '' : " -v ${SIGNING_DIR}:${SIGNING_DIR}:ro"
@@ -68,7 +72,7 @@ def call()
 def upload()
 {
 	List revision = sh(returnStdout: true, script: 'git show -s --abbrev=7 --pretty=format:"%cs %h"').trim().tokenize(' ')
-	String branch = env.TAG_NAME ?: env.BRANCH_NAME
+	String branch = (env.TAG_NAME ?: env.BRANCH_NAME).replaceAll('[^A-Za-z0-9._-]', '-')
 	String name = "kore-${revision[0].replace('-', '')}-${revision[1]}-${branch}.apk"
 	sh "mv app/build/outputs/apk/release/app-release.apk '${name}'"
 
