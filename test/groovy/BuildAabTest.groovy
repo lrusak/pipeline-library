@@ -110,6 +110,13 @@ class BuildAabTest extends DeclarativePipelineTest {
     }
 
     @Test
+    void takesX86OnlyTogetherWithX86_64() {
+        run()
+        assert scripts[0].contains('200) builds="$builds x86:x86 x86_64:x86_64"')
+        assert scripts[1].contains('set -- "$@" x86.apk x86_64.apk')
+    }
+
+    @Test
     void signsWithTheConfiguredKeyWithoutNamingThePassword() {
         run(keystore: '/keys/upload.keystore', key_alias: 'upload', credentials_id: 'uploadKeyPassword')
         assert environment.containsAll(['KEYSTORE=/keys/upload.keystore', 'KEY_ALIAS=upload'])

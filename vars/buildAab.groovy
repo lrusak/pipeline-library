@@ -1,6 +1,6 @@
 /*
- * Makes the Android App Bundle for the Play Store from the published ARM and ARM64 APKs of a release,
- * without rebuilding. The bundle is archived by the build; nothing is uploaded.
+ * Makes the Android App Bundle for the Play Store from the published APKs of a release, without
+ * rebuilding: ARM and ARM64, and x86 and x86_64 when the release has an x86_64 APK. The bundle is archived by the build; nothing is uploaded.
  * Options: image, keystore, key_alias, credentials_id.
  */
 
@@ -61,7 +61,15 @@ def call(Map config = [:]) {
                 done
                 curl -fsSL -o bundletool.jar "$BUNDLETOOL"
                 echo "$BUNDLETOOL_SHA256  bundletool.jar" | sha256sum -c -
-                for build in arm:armeabi-v7a arm64-v8a:arm64-v8a; do
+                builds="arm:armeabi-v7a arm64-v8a:arm64-v8a"
+                # Play only takes x86 together with x86_64
+                status=$(curl -s -o /dev/null -w '%{http_code}' "$MIRRORS/$FOLDER/android/x86_64/kodi-$VERSION-x86_64.apk?sha256")
+                case "$status" in
+                  200) builds="$builds x86:x86 x86_64:x86_64" ;;
+                  404) echo "No x86_64 APK of $VERSION: bundling ARM only" ;;
+                  *) echo "ERROR: looking for the x86_64 APK answered $status"; exit 1 ;;
+                esac
+                for build in $builds; do
                   path="$FOLDER/android/${build%:*}/kodi-$VERSION-${build#*:}.apk"
                   curl -fsSL -o "${build#*:}.apk" "$MIRRORS/$path"
                   # The download comes from a third party mirror, the digest from our server
@@ -80,7 +88,11 @@ def call(Map config = [:]) {
             set -eu
             unzip -o -q -j bundletool.jar linux/aapt2
             chmod +x aapt2
-            python3 -I apks2aab.py ./aapt2 bundletool.jar unsigned.aab arm64-v8a.apk armeabi-v7a.apk
+            set -- arm64-v8a.apk armeabi-v7a.apk
+            if [ -f x86_64.apk ]; then
+              set -- "$@" x86.apk x86_64.apk
+            fi
+            python3 -I apks2aab.py ./aapt2 bundletool.jar unsigned.aab "$@"
           '''
         }
       }
