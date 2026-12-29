@@ -1,0 +1,3 @@
+// Loaded by the Workspace-Monitor job.
+library 'buildKodi@master'
+workspaceMonitor()
