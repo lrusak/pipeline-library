@@ -11,6 +11,8 @@ class WorkspaceMonitorTest extends DeclarativePipelineTest {
     List slack = []
     List released = []
     List locks = []
+    List unknown = []
+    List messages = []
 
     @BeforeEach
     void setUp() {
@@ -27,7 +29,8 @@ class WorkspaceMonitorTest extends DeclarativePipelineTest {
         helper.registerAllowedMethod('slackSend', [Map]) { Map m -> slack << m.message }
         helper.registerAllowedMethod('unstable', [String]) { binding.getVariable('currentBuild').putAll([result: 'UNSTABLE', currentResult: 'UNSTABLE']) }
         script = loadScript('vars/workspaceMonitor.groovy')
-        script.metaClass.staleLocks = { boolean release -> released << release; locks }
+        helper.registerAllowedMethod('echo', [String]) { String m -> messages << m }
+        script.metaClass.workspaceLocks = { boolean release -> released << release; [stale: locks, running: 2, unknown: unknown] }
     }
 
     @AfterEach
@@ -41,6 +44,15 @@ class WorkspaceMonitorTest extends DeclarativePipelineTest {
         assert schedules == ['H * * * *']
         assert released == [false]
         assert slack.isEmpty()
+        assert messages.contains('2 locks held by running or just finished builds, 0 by finished ones, 0 by something else')
+        assert binding.getVariable('currentBuild').currentResult == 'SUCCESS'
+    }
+
+    @Test
+    void onlyListsLocksItCannotIdentify() {
+        unknown = ['gotham: /ws/other (Executor #0)']
+        script.call()
+        assert messages.contains('Not checked: gotham: /ws/other (Executor #0)')
         assert binding.getVariable('currentBuild').currentResult == 'SUCCESS'
     }
 

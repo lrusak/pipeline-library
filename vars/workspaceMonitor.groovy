@@ -40,7 +40,12 @@ def call() {
 }
 
 void checkWorkspaces(boolean release) {
-  List stale = staleLocks(release)
+  Map locks = workspaceLocks(release)
+  List stale = locks.stale
+  // Shows that the check sees the locks at all, also when none of them is stale
+  echo "${locks.running} locks held by running or just finished builds, ${stale.size()} by finished ones, " +
+      "${locks.unknown.size()} by something else"
+  locks.unknown.each { echo "Not checked: ${it}" }
   if (!stale) {
     echo 'No workspace is locked by a finished build'
     return
@@ -59,23 +64,30 @@ void checkWorkspaces(boolean release) {
   }
 }
 
-/** A line for each workspace lock whose build is over, unlocking it if `release` is set. */
+/**
+ * The workspace locks: a line for each whose build is over (`stale`, unlocked if `release` is set), how many
+ * are `running`, and a line for each held by anything but a pipeline step (`unknown`).
+ */
 @NonCPS
-List staleLocks(boolean release) {
+Map workspaceLocks(boolean release) {
   def inUse = WorkspaceList.getDeclaredField('inUse')
   inUse.accessible = true
   List stale = []
+  List unknown = []
+  int running = 0
   for (computer in Jenkins.get().computers) {
     def locks = computer.workspaceList
     for (entry in new ArrayList(inUse.get(locks).values())) {
       Map holder = holderBuild(entry.holder.name)
       if (holder == null) {
+        unknown << "${computer.name}: ${entry.path.remote} (${entry.holder.name})".toString()
         continue
       }
       def build = Jenkins.get().getItemByFullName(holder.job)?.getBuildByNumber(holder.number)
       // A build that is no longer there has finished too
       if (build != null && (build.isBuilding() ||
           System.currentTimeMillis() - build.startTimeInMillis - build.duration < GRACE_MILLIS)) {
+        running++
         continue
       }
       stale << "${computer.name}: ${entry.path.remote} (${holder.job} #${holder.number})".toString()
@@ -84,7 +96,7 @@ List staleLocks(boolean release) {
       }
     }
   }
-  return stale.sort()
+  return [stale: stale.sort(), running: running, unknown: unknown.sort()]
 }
 
 /** The build named in the thread holding a lock, or null if a pipeline step doesn't hold it. */
