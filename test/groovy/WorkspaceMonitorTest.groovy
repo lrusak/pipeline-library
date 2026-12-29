@@ -1,5 +1,8 @@
 import com.lesfurets.jenkins.unit.declarative.DeclarativePipelineTest
 import com.lesfurets.jenkins.unit.declarative.ParametersDeclaration
+import hudson.FilePath
+import hudson.slaves.WorkspaceList
+import jenkins.model.Jenkins
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -36,6 +39,7 @@ class WorkspaceMonitorTest extends DeclarativePipelineTest {
     @AfterEach
     void restoreDeclarations() {
         GroovySystem.metaClassRegistry.removeMetaClass(ParametersDeclaration)
+        GroovySystem.metaClassRegistry.removeMetaClass(Jenkins)
     }
 
     @Test
@@ -88,5 +92,45 @@ class WorkspaceMonitorTest extends DeclarativePipelineTest {
         assert script.holderBuild('something context=CpsStepContext[12:node]:webos-docker#20241}') ==
             [job: 'webos-docker', number: 20241]
         assert script.holderBuild('Executor #0 for gotham') == null
+    }
+
+    /** A real lock, taken an hour ago by a thread of the given name. */
+    static void lock(WorkspaceList locks, String path, String threadName) {
+        Thread t = new Thread({ locks.acquire(new FilePath(new File(path))) } as Runnable, threadName)
+        t.start()
+        t.join()
+        def inUse = WorkspaceList.getDeclaredField('inUse')
+        inUse.accessible = true
+        def entry = inUse.get(locks).values().find { it.path.remote == path }
+        def time = entry.getClass().getField('time')
+        time.accessible = true
+        time.setLong(entry, System.currentTimeMillis() - 3600 * 1000)
+    }
+
+    /** The check itself on a fresh copy of the script, with Jenkins' locks and builds faked. */
+    Map check(WorkspaceList locks, Set used, boolean release) {
+        def real = loadScript('vars/workspaceMonitor.groovy')
+        real.metaClass.workspacesOfRunningBuilds = { -> used }
+        def jobs = [running: [isBuilding: { true }], done: [isBuilding: { false }, startTimeInMillis: 0L, duration: 0L]]
+        Jenkins.metaClass.static.get = { ->
+            [computers: [[name: 'gotham', workspaceList: locks]],
+             getItemByFullName: { String job -> [getBuildByNumber: { int n -> jobs[job] }] }]
+        }
+        return real.workspaceLocks(release)
+    }
+
+    @Test
+    void findsTheLocksNoRunningBuildHolds() {
+        WorkspaceList locks = new WorkspaceList()
+        lock(locks, '/ws/running', 'Executor : PlaceholderTask{context=CpsStepContext[3:node]:running#1}')
+        lock(locks, '/ws/done', 'Executor : PlaceholderTask{context=CpsStepContext[3:node]:done#2}')
+        lock(locks, '/ws/used', 'CpsVmExecutorService [#1]')
+        lock(locks, '/ws/left', 'CpsVmExecutorService [#2]')
+        lock(locks, '/ws/freestyle', 'Executor #0 for gotham')
+        Map expected = [stale: ['gotham: /ws/done (done #2)', 'gotham: /ws/left (ws step, no running build)'],
+                        running: 2, unknown: ['gotham: /ws/freestyle (Executor #0 for gotham)']]
+        assert check(locks, ['gotham:/ws/used'] as Set, false) == expected
+        assert check(locks, ['gotham:/ws/used'] as Set, true) == expected
+        assert check(locks, ['gotham:/ws/used'] as Set, false).stale == []
     }
 }

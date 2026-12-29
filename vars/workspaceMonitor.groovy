@@ -7,6 +7,9 @@
 import groovy.transform.Field
 import hudson.slaves.WorkspaceList
 import jenkins.model.Jenkins
+import org.jenkinsci.plugins.workflow.actions.WorkspaceAction
+import org.jenkinsci.plugins.workflow.flow.FlowExecutionList
+import org.jenkinsci.plugins.workflow.graph.FlowGraphWalker
 
 // A build that has just finished can still be letting go of its workspace
 @Field final long GRACE_MILLIS = 5 * 60 * 1000
@@ -67,6 +70,7 @@ void checkWorkspaces(boolean release) {
 /**
  * The workspace locks: a line for each whose build is over (`stale`, unlocked if `release` is set), how many
  * are `running`, and a line for each held by anything but a pipeline step (`unknown`).
+ * A `node` step's lock names its build. A `ws` step's doesn't, so it is stale if no running build uses it.
  */
 @NonCPS
 Map workspaceLocks(boolean release) {
@@ -74,29 +78,61 @@ Map workspaceLocks(boolean release) {
   inUse.accessible = true
   List stale = []
   List unknown = []
-  int running = 0
+  int runningLocks = 0
   for (computer in Jenkins.get().computers) {
     def locks = computer.workspaceList
     for (entry in new ArrayList(inUse.get(locks).values())) {
-      Map holder = holderBuild(entry.holder.name)
-      if (holder == null) {
-        unknown << "${computer.name}: ${entry.path.remote} (${entry.holder.name})".toString()
+      String thread = entry.holder.name
+      String owner
+      boolean running
+      if (thread.startsWith('CpsVmExecutorService')) {
+        owner = 'ws step, no running build'
+        // A new lock may not be recorded by its build yet
+        running = System.currentTimeMillis() - entry.time < GRACE_MILLIS ||
+            workspacesOfRunningBuilds().contains("${computer.name}:${entry.path.remote}".toString()) ||
+            !inUse.get(locks).containsValue(entry)
+      } else {
+        Map holder = holderBuild(thread)
+        if (holder == null) {
+          unknown << "${computer.name}: ${entry.path.remote} (${thread})".toString()
+          continue
+        }
+        owner = "${holder.job} #${holder.number}"
+        def build = Jenkins.get().getItemByFullName(holder.job)?.getBuildByNumber(holder.number)
+        // A build that is no longer there has finished too
+        running = build != null && (build.isBuilding() ||
+            System.currentTimeMillis() - build.startTimeInMillis - build.duration < GRACE_MILLIS)
+      }
+      if (running) {
+        runningLocks++
         continue
       }
-      def build = Jenkins.get().getItemByFullName(holder.job)?.getBuildByNumber(holder.number)
-      // A build that is no longer there has finished too
-      if (build != null && (build.isBuilding() ||
-          System.currentTimeMillis() - build.startTimeInMillis - build.duration < GRACE_MILLIS)) {
-        running++
-        continue
-      }
-      stale << "${computer.name}: ${entry.path.remote} (${holder.job} #${holder.number})".toString()
+      stale << "${computer.name}: ${entry.path.remote} (${owner})".toString()
       if (release) {
         locks._release(entry.path)
       }
     }
   }
-  return [stale: stale.sort(), running: running, unknown: unknown.sort()]
+  return [stale: stale.sort(), running: runningLocks, unknown: unknown.sort()]
+}
+
+/** "node:path" of every workspace that a build which is still running has taken. */
+@NonCPS
+Set workspacesOfRunningBuilds() {
+  Set used = new HashSet()
+  for (execution in FlowExecutionList.get()) {
+    // A build Jenkins has marked completed can still be listed
+    if (!execution.owner.executable.isBuilding()) {
+      continue
+    }
+    for (flowNode in new FlowGraphWalker(execution)) {
+      def action = flowNode.getAction(WorkspaceAction)
+      if (action != null) {
+        used << "${action.node}:${action.path}".toString()
+      }
+    }
+  }
+  return used
 }
 
 /** The build named in the thread holding a lock, or null if a pipeline step doesn't hold it. */
