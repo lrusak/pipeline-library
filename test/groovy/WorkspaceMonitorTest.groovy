@@ -2,7 +2,10 @@ import com.lesfurets.jenkins.unit.declarative.DeclarativePipelineTest
 import com.lesfurets.jenkins.unit.declarative.ParametersDeclaration
 import hudson.FilePath
 import hudson.slaves.WorkspaceList
+import java.util.logging.Level
+import java.util.logging.LogRecord
 import jenkins.model.Jenkins
+import org.jenkinsci.plugins.workflow.flow.FlowExecutionList
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -16,6 +19,7 @@ class WorkspaceMonitorTest extends DeclarativePipelineTest {
     List locks = []
     List unknown = []
     List messages = []
+    List evidence = []
 
     @BeforeEach
     void setUp() {
@@ -33,13 +37,18 @@ class WorkspaceMonitorTest extends DeclarativePipelineTest {
         helper.registerAllowedMethod('unstable', [String]) { binding.getVariable('currentBuild').putAll([result: 'UNSTABLE', currentResult: 'UNSTABLE']) }
         script = loadScript('vars/workspaceMonitor.groovy')
         helper.registerAllowedMethod('echo', [String]) { String m -> messages << m }
-        script.metaClass.workspaceLocks = { boolean release -> released << release; [stale: locks, running: 2, unknown: unknown] }
+        script.metaClass.workspaceLocks = { boolean release, String reported ->
+            released << release
+            [stale: locks, running: 2, unknown: unknown, evidence: evidence]
+        }
     }
 
     @AfterEach
     void restoreDeclarations() {
         GroovySystem.metaClassRegistry.removeMetaClass(ParametersDeclaration)
         GroovySystem.metaClassRegistry.removeMetaClass(Jenkins)
+        GroovySystem.metaClassRegistry.removeMetaClass(FlowExecutionList)
+        Jenkins.logRecords = []
     }
 
     @Test
@@ -63,10 +72,13 @@ class WorkspaceMonitorTest extends DeclarativePipelineTest {
     @Test
     void reportsStaleLocks() {
         locks = ['gotham: /ws/webos-docker (webos-docker #1)']
+        evidence = ['the report']
         script.call()
         assert binding.getVariable('currentBuild').currentResult == 'UNSTABLE'
         assert slack.size() == 1
         assert slack[0].contains('webos-docker #1')
+        assert messages.contains('the report')
+        assert binding.getVariable('currentBuild').keepLog == true
     }
 
     @Test
@@ -94,6 +106,8 @@ class WorkspaceMonitorTest extends DeclarativePipelineTest {
         assert script.holderBuild('Executor #0 for gotham') == null
     }
 
+    List kept = []
+
     /** A real lock, taken an hour ago by a thread of the given name. */
     static void lock(WorkspaceList locks, String path, String threadName) {
         Thread t = new Thread({ locks.acquire(new FilePath(new File(path))) } as Runnable, threadName)
@@ -108,15 +122,20 @@ class WorkspaceMonitorTest extends DeclarativePipelineTest {
     }
 
     /** The check itself on a fresh copy of the script, with Jenkins' locks and builds faked. */
-    Map check(WorkspaceList locks, Set used, boolean release) {
+    Map check(WorkspaceList locks, Set used, boolean release, String reported = '') {
         def real = loadScript('vars/workspaceMonitor.groovy')
         real.metaClass.workspacesOfRunningBuilds = { -> used }
-        def jobs = [running: [isBuilding: { true }], done: [isBuilding: { false }, startTimeInMillis: 0L, duration: 0L]]
+        def jobs = [running: [isBuilding: { true }], done: [isBuilding: { false }, startTimeInMillis: 0L, duration: 0L, number: 2, result: 'ABORTED',
+                           parent: [fullName: 'done'], causes: [[shortDescription: 'a pull request']],
+                           keepLog: { boolean keep -> kept << 'done' },
+                           getActions: { Class c -> [[causes: [[shortDescription: 'Superseded by #3']]]] },
+                           getLog: { int n -> ['Superseded by #3', 'last line'] }]]
+        FlowExecutionList.metaClass.static.get = { -> [] }
         Jenkins.metaClass.static.get = { ->
             [computers: [[name: 'gotham', workspaceList: locks]],
              getItemByFullName: { String job -> [getBuildByNumber: { int n -> jobs[job] }] }]
         }
-        return real.workspaceLocks(release)
+        return real.workspaceLocks(release, reported)
     }
 
     @Test
@@ -129,8 +148,21 @@ class WorkspaceMonitorTest extends DeclarativePipelineTest {
         lock(locks, '/ws/freestyle', 'Executor #0 for gotham')
         Map expected = [stale: ['gotham: /ws/done (done #2)', 'gotham: /ws/left (ws step, no running build)'],
                         running: 2, unknown: ['gotham: /ws/freestyle (Executor #0 for gotham)']]
-        assert check(locks, ['gotham:/ws/used'] as Set, false) == expected
-        assert check(locks, ['gotham:/ws/used'] as Set, true) == expected
+        Jenkins.logRecords = [new LogRecord(Level.WARNING, 'completing CpsStepContext[3:node]:done#2, likely to hang'),
+                              new LogRecord(Level.WARNING, 'completing done#21')]
+        Map found = check(locks, ['gotham:/ws/used'] as Set, false)
+        assert found.subMap(expected.keySet()) == expected
+        assert found.evidence.size() == 2
+        String report = found.evidence.find { it.startsWith('=== gotham: /ws/done') }
+        assert ['result ABORTED', 'interrupted: Superseded by #3', 'still listed as executing: false', 'last line',
+                'likely to hang'].every { report.contains(it) }
+        assert !report.contains('done#21')
+        assert !report.contains('could not collect')
+        assert kept == ['done']
+
+        Map again = check(locks, ['gotham:/ws/used'] as Set, true, expected.stale.join('<br>'))
+        assert again.stale == expected.stale
+        assert again.evidence == []
         assert check(locks, ['gotham:/ws/used'] as Set, false).stale == []
     }
 }

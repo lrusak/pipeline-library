@@ -1,11 +1,14 @@
 /*
  * Runs hourly: looks for workspaces that are still locked by a build that has finished, which makes later
  * builds get @2, @3, ... copies. It lists them, goes unstable and tells Slack; RELEASE also unlocks them.
+ * A new one also gets what Jenkins still knows about it printed, and that run is kept for good.
  * Needs the library to be trusted: the locks are only reachable through Jenkins' internals.
  */
 
 import groovy.transform.Field
 import hudson.slaves.WorkspaceList
+import java.util.regex.Pattern
+import jenkins.model.InterruptedBuildAction
 import jenkins.model.Jenkins
 import org.jenkinsci.plugins.workflow.actions.WorkspaceAction
 import org.jenkinsci.plugins.workflow.flow.FlowExecutionList
@@ -43,7 +46,7 @@ def call() {
 }
 
 void checkWorkspaces(boolean release) {
-  Map locks = workspaceLocks(release)
+  Map locks = workspaceLocks(release, currentBuild.previousBuild?.description ?: '')
   List stale = locks.stale
   // Shows that the check sees the locks at all, also when none of them is stale
   echo "${locks.running} locks held by running or just finished builds, ${stale.size()} by finished ones, " +
@@ -56,6 +59,10 @@ void checkWorkspaces(boolean release) {
   String list = stale.join('\n')
   echo "${release ? 'Unlocked' : 'Locked by a finished build'}:\n${list}"
   currentBuild.description = list.replace('\n', '<br>')
+  if (locks.evidence) {
+    locks.evidence.each { echo it }
+    currentBuild.keepLog = true
+  }
   if (release) {
     return
   }
@@ -71,13 +78,15 @@ void checkWorkspaces(boolean release) {
  * The workspace locks: a line for each whose build is over (`stale`, unlocked if `release` is set), how many
  * are `running`, and a line for each held by anything but a pipeline step (`unknown`).
  * A `node` step's lock names its build. A `ws` step's doesn't, so it is stale if no running build uses it.
+ * `evidence` has a report on each stale one that isn't in `reported`, taken before it is unlocked.
  */
 @NonCPS
-Map workspaceLocks(boolean release) {
+Map workspaceLocks(boolean release, String reported) {
   def inUse = WorkspaceList.getDeclaredField('inUse')
   inUse.accessible = true
   List stale = []
   List unknown = []
+  List evidence = []
   int runningLocks = 0
   for (computer in Jenkins.get().computers) {
     def locks = computer.workspaceList
@@ -85,6 +94,7 @@ Map workspaceLocks(boolean release) {
       String thread = entry.holder.name
       String owner
       boolean running
+      def build = null
       if (thread.startsWith('CpsVmExecutorService')) {
         owner = 'ws step, no running build'
         // A new lock may not be recorded by its build yet
@@ -98,7 +108,7 @@ Map workspaceLocks(boolean release) {
           continue
         }
         owner = "${holder.job} #${holder.number}"
-        def build = Jenkins.get().getItemByFullName(holder.job)?.getBuildByNumber(holder.number)
+        build = Jenkins.get().getItemByFullName(holder.job)?.getBuildByNumber(holder.number)
         // A build that is no longer there has finished too
         running = build != null && (build.isBuilding() ||
             System.currentTimeMillis() - build.startTimeInMillis - build.duration < GRACE_MILLIS)
@@ -107,13 +117,64 @@ Map workspaceLocks(boolean release) {
         runningLocks++
         continue
       }
-      stale << "${computer.name}: ${entry.path.remote} (${owner})".toString()
+      String line = "${computer.name}: ${entry.path.remote} (${owner})".toString()
+      stale << line
+      if (!reported.contains(line)) {
+        evidence << evidenceOf(line, entry, build)
+      }
       if (release) {
         locks._release(entry.path)
       }
     }
   }
-  return [stale: stale.sort(), running: runningLocks, unknown: unknown.sort()]
+  return [stale: stale.sort(), running: runningLocks, unknown: unknown.sort(), evidence: evidence]
+}
+
+/**
+ * What Jenkins still knows about a stale lock and the build that left it (null for a `ws` step's), and keeps
+ * that build's log. Only lines about this build are taken from Jenkins' own log.
+ */
+@NonCPS
+String evidenceOf(String line, def entry, def build) {
+  List out = ["=== ${line}", "locked since ${new Date(entry.time)}",
+      "holder thread: ${entry.holder.name} (${entry.holder.state})"]
+  entry.holder.stackTrace.each { out << "  at ${it}" }
+  try {
+    String about = Pattern.quote(entry.path.remote)
+    if (build != null) {
+      about = Pattern.quote(build.parent.fullName) + " ?#${build.number}(?![0-9])"
+      build.keepLog(true)
+      out << "result ${build.result}, started ${new Date(build.startTimeInMillis)}, took ${build.duration} ms"
+      build.causes.each { out << "started by: ${it.shortDescription}" }
+      build.getActions(InterruptedBuildAction).each { action ->
+        action.causes.each { out << "interrupted: ${it.shortDescription}" }
+      }
+      boolean listed = false
+      for (execution in FlowExecutionList.get()) {
+        listed = listed || execution.owner.executable == build
+      }
+      out << "still listed as executing: ${listed}"
+      List log = build.getLog(100000)
+      out << 'log lines about stopping it:'
+      out.addAll(log.findAll { it =~ /(?i)forcibly|abort|superseded|cancel|interrupt|did not stop/ }.take(50))
+      out << 'end of its log:'
+      out.addAll(log.takeRight(100))
+    }
+    out << "Jenkins' log messages about it:"
+    for (record in Jenkins.logRecords) {
+      String text = "${record.message} ${record.parameters?.toList() ?: ''}"
+      if (text =~ about) {
+        out << "${new Date(record.millis)} ${record.level} ${record.loggerName}: ${text}"
+        if (record.thrown != null) {
+          out << "  ${record.thrown}"
+          record.thrown.stackTrace.take(30).each { out << "    at ${it}" }
+        }
+      }
+    }
+  } catch (Exception e) {
+    out << "could not collect the rest: ${e}"
+  }
+  return out.join('\n')
 }
 
 /** "node:path" of every workspace that a build which is still running has taken. */
