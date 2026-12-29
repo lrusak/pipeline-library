@@ -146,13 +146,14 @@ class WorkspaceMonitorTest extends DeclarativePipelineTest {
         lock(locks, '/ws/used', 'CpsVmExecutorService [#1]')
         lock(locks, '/ws/left', 'CpsVmExecutorService [#2]')
         lock(locks, '/ws/freestyle', 'Executor #0 for gotham')
-        Map expected = [stale: ['gotham: /ws/done (done #2)', 'gotham: /ws/left (ws step, no running build)'],
+        lock(locks, '/ws/busy', 'Running CpsFlowExecution[Owner[other/3:other #3]]')
+        Map expected = [stale: ['gotham: /ws/busy (ws step, no running build)', 'gotham: /ws/done (done #2)', 'gotham: /ws/left (ws step, no running build)'],
                         running: 2, unknown: ['gotham: /ws/freestyle (Executor #0 for gotham)']]
         Jenkins.logRecords = [new LogRecord(Level.WARNING, 'completing CpsStepContext[3:node]:done#2, likely to hang'),
                               new LogRecord(Level.WARNING, 'completing done#21')]
         Map found = check(locks, ['gotham:/ws/used'] as Set, false)
         assert found.subMap(expected.keySet()) == expected
-        assert found.evidence.size() == 2
+        assert found.evidence.size() == 3
         String report = found.evidence.find { it.startsWith('=== gotham: /ws/done') }
         assert ['result ABORTED', 'interrupted: Superseded by #3', 'still listed as executing: false', 'last line',
                 'likely to hang'].every { report.contains(it) }

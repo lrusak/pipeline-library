@@ -95,7 +95,8 @@ Map workspaceLocks(boolean release, String reported) {
       String owner
       boolean running
       def build = null
-      if (thread.startsWith('CpsVmExecutorService')) {
+      // The pool thread a ws step leaves behind is renamed while it runs some build
+      if (thread.startsWith('CpsVmExecutorService') || thread.startsWith('Running CpsFlowExecution[')) {
         owner = 'ws step, no running build'
         // A new lock may not be recorded by its build yet
         running = System.currentTimeMillis() - entry.time < GRACE_MILLIS ||
