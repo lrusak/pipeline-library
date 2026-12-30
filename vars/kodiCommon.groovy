@@ -4,9 +4,10 @@
 
 /** Names the pull request to build, if a trigger passed one, and checks the revision out. */
 void checkoutScm() {
-  env.GITHUB_REPO = (params.GITHUB_REPO ?: 'xbmc').trim()
-  if (env.ghprbPullId && env.ghprbPullId != 'null') {
-    env.PULLID = env.ghprbPullId.trim()
+  Map inputs = platformCommon.checkoutInputs()
+  env.GITHUB_REPO = inputs.repo
+  if (inputs.pullId) {
+    env.PULLID = inputs.pullId
   }
   platformCommon.checkoutRevision(env.GITHUB_REPO, env.Revision ?: 'master', env.PULLID ?: null)
 }

@@ -78,6 +78,15 @@ class KodiCommonTest extends BasePipelineTest {
     }
 
     @Test
+    void readsTheSameCheckoutInputsForEveryPipeline() {
+        binding.getVariable('env').putAll([ghprbPullId: ' 123 '])
+        assert binding.getVariable('platformCommon').checkoutInputs() == [repo: 'lrusak', revision: 'master', pullId: '123']
+        params.clear()
+        binding.getVariable('env').putAll([ghprbPullId: 'null'])
+        assert binding.getVariable('platformCommon').checkoutInputs() == [repo: 'xbmc', revision: 'master', pullId: null]
+    }
+
+    @Test
     void fetchesThePullRequestRefsOfATriggeredBuild() {
         binding.getVariable('env').putAll([ghprbPullId: '123 '])
         script.checkoutScm()
